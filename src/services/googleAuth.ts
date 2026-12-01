@@ -7,7 +7,6 @@ import {
   User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { isAuthorizedEmail } from '../utils/authAllowlist';
 
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
@@ -30,12 +29,73 @@ let isSigningIn = false;
 // Token cached strictly in memory (never localStorage/sessionStorage)
 let cachedAccessToken: string | null = null;
 
+async function verifySessionWithServer(
+  user: User
+): Promise<
+  | { status: 'authorized'; email: string }
+  | { status: 'unauthorized' }
+  | { status: 'error'; error: string }
+> {
+  const attempt = async (forceRefresh: boolean) => {
+    const idToken = await user.getIdToken(forceRefresh);
+    return fetch('/api/auth/session', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        Accept: 'application/json',
+      },
+      cache: 'no-store',
+    });
+  };
+
+  try {
+    let res = await attempt(false);
+    if (res.status === 401) {
+      res = await attempt(true);
+    }
+
+    const payload = (await res.json().catch(() => ({}))) as {
+      authorized?: boolean;
+      email?: string;
+      error?: string;
+    };
+
+    if (res.ok && payload.authorized === true) {
+      return {
+        status: 'authorized',
+        email: payload.email ?? user.email ?? '',
+      };
+    }
+
+    if (res.status === 403 || res.status === 401) {
+      return { status: 'unauthorized' };
+    }
+
+    return {
+      status: 'error',
+      error:
+        payload.error ||
+        'Não foi possível validar sua sessão no servidor. Tente novamente.',
+    };
+  } catch {
+    return {
+      status: 'error',
+      error:
+        'Falha de conexão ao validar sua sessão no servidor. Tente novamente.',
+    };
+  }
+}
+
 export const subscribeAppAuth = (callbacks: {
   onAuthorized: (user: User, workspaceToken: string | null) => void;
   onUnauthorized: (rejectedEmail: string) => void;
   onUnauthenticated: () => void;
+  onAuthError?: (message: string) => void;
 }) => {
+  let checkSeq = 0;
+
   return onAuthStateChanged(auth, async (user: User | null) => {
+    const seq = ++checkSeq;
     if (!user) {
       if (!isSigningIn) {
         cachedAccessToken = null;
@@ -44,31 +104,46 @@ export const subscribeAppAuth = (callbacks: {
       return;
     }
 
-    if (!isAuthorizedEmail(user.email)) {
+    const verification = await verifySessionWithServer(user);
+    if (seq !== checkSeq) return;
+
+    if (verification.status === 'authorized') {
+      callbacks.onAuthorized(user, cachedAccessToken);
+      return;
+    }
+
+    if (verification.status === 'unauthorized') {
       const rejected = user.email ?? '';
       cachedAccessToken = null;
-      await auth.signOut();
+      await auth.signOut().catch(() => {});
       callbacks.onUnauthorized(rejected);
       return;
     }
 
-    callbacks.onAuthorized(user, cachedAccessToken);
+    cachedAccessToken = null;
+    callbacks.onAuthError?.(verification.error);
+    callbacks.onUnauthenticated();
   });
 };
 
 export const signInAppWithGoogle = async (): Promise<
   | { authorized: true; user: User; accessToken: string | null }
-  | { authorized: false; rejectedEmail: string }
+  | { authorized: false; rejectedEmail: string; error?: string }
 > => {
   isSigningIn = true;
   try {
     const result = await signInWithPopup(auth, provider);
     const email = result.user.email ?? '';
 
-    if (!isAuthorizedEmail(email)) {
+    const verification = await verifySessionWithServer(result.user);
+    if (verification.status !== 'authorized') {
       cachedAccessToken = null;
-      await auth.signOut();
-      return { authorized: false, rejectedEmail: email };
+      await auth.signOut().catch(() => {});
+      return {
+        authorized: false,
+        rejectedEmail: verification.status === 'unauthorized' ? email : '',
+        error: verification.status === 'error' ? verification.error : undefined,
+      };
     }
 
     const credential = GoogleAuthProvider.credentialFromResult(result);
@@ -90,11 +165,14 @@ export const signInWithGoogleWorkspace = async (): Promise<{
   isSigningIn = true;
   try {
     const result = await signInWithPopup(auth, provider);
-    if (!isAuthorizedEmail(result.user.email)) {
+    const verification = await verifySessionWithServer(result.user);
+    if (verification.status !== 'authorized') {
       cachedAccessToken = null;
-      await auth.signOut();
+      await auth.signOut().catch(() => {});
       throw new Error(
-        'Esta conta Google não está autorizada a acessar o Barreto Flow.'
+        verification.status === 'error'
+          ? verification.error
+          : 'Esta conta Google não está autorizada a acessar o Barreto Flow.'
       );
     }
     const credential = GoogleAuthProvider.credentialFromResult(result);
@@ -114,11 +192,12 @@ export const getWorkspaceAccessToken = (): string | null => {
   return cachedAccessToken;
 };
 
-export const getFirebaseIdToken = async (): Promise<string | null> => {
+export const getFirebaseIdToken = async (
+  forceRefresh = false
+): Promise<string | null> => {
   const user = auth.currentUser;
   if (!user) return null;
-  if (!isAuthorizedEmail(user.email)) return null;
-  return await user.getIdToken();
+  return await user.getIdToken(forceRefresh);
 };
 
 export const signOutGoogleWorkspace = async (): Promise<void> => {

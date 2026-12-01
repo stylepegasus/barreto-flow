@@ -1,28 +1,80 @@
 /**
- * Barreto Flow — Google Apps Script Web App (SSOT Somente Leitura)
+ * Barreto Flow — Google Apps Script Web App (SSOT Somente Leitura — Blindado v2.1)
  * Planilha Oficial: "Barreto — Honorários (Ads Família)"
  * Pasta Raiz Drive: "Clientes Tráfego Pago"
  *
- * COMO PUBLICAR / ATUALIZAR:
+ * COMO CONFIGURAR E PUBLICAR (OBRIGATÓRIO):
  * 1. Abra a planilha "Barreto — Honorários (Ads Família)" -> Extensões -> Apps Script.
  * 2. Substitua o conteúdo de Code.gs por este arquivo e salve (Ctrl+S).
- * 3. Clique em "Implantar" -> "Gerenciar implantações" -> ícone de lápis (Editar) na implantação atual.
- * 4. Em "Versão", selecione "Nova versão" (mantendo a mesma URL /exec) e clique em "Implantar".
+ * 3. Vá em Configurações do Projeto (ícone de engrenagem) -> Propriedades do script -> Adicionar propriedade:
+ *    - Propriedade: APPS_SCRIPT_SHARED_SECRET
+ *    - Valor: (exatamente o segredo gerado para APPS_SCRIPT_SECRET no Cloud Run)
+ * 4. Clique em "Implantar" -> "Nova implantação" (para gerar uma nova URL /exec e invalidar a antiga):
+ *    - Tipo: App da Web
  *    - Executar como: Eu (proprietário da planilha/Drive/Calendar)
- *    - Quem pode acessar: Qualquer pessoa
+ *    - Quem pode acessar: Qualquer pessoa (o acesso só é aceito mediante APPS_SCRIPT_SHARED_SECRET válido)
+ * 5. Atualize a variável APPS_SCRIPT_URL no Cloud Run com a nova URL /exec e arquive a implantação antiga.
  *
  * NOTA: Este script executa EXCLUSIVAMENTE leitura (doGet). Nunca altera a planilha, Drive ou Calendar.
  */
 
 var SPREADSHEET_ID = '10_jWd4C2yZvaayKLKk7EiTO8Xo5-80uDKVziiUQ0LSc';
 var DRIVE_ROOT_FOLDER_NAME = 'Clientes Tráfego Pago';
+var SHARED_SECRET_PROPERTY = 'APPS_SCRIPT_SHARED_SECRET';
 var CALENDAR_DAYS_BACK = 60;
 var CALENDAR_DAYS_FORWARD = 180;
 var MAX_DRIVE_FILE_BYTES = 12 * 1024 * 1024; // 12 MB
+var MAX_DRIVE_TEXT_CHARS = 100000;
+var MAX_FOLDER_TRAVERSAL_DEPTH = 12;
+
+var ALLOWED_DRIVE_MIMES = {
+  'application/vnd.google-apps.document': true,
+  'application/pdf': true,
+  'text/plain': true,
+  'text/csv': true,
+  'text/markdown': true,
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': true,
+  'application/msword': true,
+  'image/jpeg': true,
+  'image/png': true,
+  'image/webp': true,
+};
+
+function constantTimeEquals_(a, b) {
+  var strA = String(a || '');
+  var strB = String(b || '');
+  var maxLen = Math.max(strA.length, strB.length);
+  var diff = strA.length ^ strB.length;
+  for (var i = 0; i < maxLen; i++) {
+    var codeA = i < strA.length ? strA.charCodeAt(i) : 0;
+    var codeB = i < strB.length ? strB.charCodeAt(i) : 0;
+    diff |= codeA ^ codeB;
+  }
+  return diff === 0;
+}
+
+function isAuthorizedRequest_(params) {
+  var expected = String(
+    PropertiesService.getScriptProperties().getProperty(SHARED_SECRET_PROPERTY) ||
+      ''
+  ).trim();
+  if (!expected || expected.length < 16) {
+    return false;
+  }
+  var provided = String((params && params.secret) || '').trim();
+  if (!provided) {
+    return false;
+  }
+  return constantTimeEquals_(provided, expected);
+}
 
 function doGet(e) {
   try {
     var params = (e && e.parameter) || {};
+    if (!isAuthorizedRequest_(params)) {
+      return jsonResponse_({ error: 'Acesso não autorizado.' });
+    }
+
     var acao = String(params.acao || '').trim();
 
     if (acao === 'lerArquivo') {
@@ -40,7 +92,7 @@ function doGet(e) {
     var eventosAgenda = lerEventosAgenda_();
 
     return jsonResponse_({
-      versaoContrato: '2.0-ssot',
+      versaoContrato: '2.1-ssot-hardened',
       geradoEm: new Date().toISOString(),
       dashboard: dashboard,
       clientes: clientes,
@@ -53,7 +105,7 @@ function doGet(e) {
     });
   } catch (err) {
     return jsonResponse_({
-      error: err && err.message ? err.message : String(err),
+      error: 'Erro interno ao consultar os dados do Google Workspace.',
     });
   }
 }
@@ -464,16 +516,77 @@ function lerEventosAgenda_() {
 }
 
 /**
- * Leitura sob demanda de arquivo no Google Drive para análise da assistente Dona.
+ * Verifica se o arquivo pertence à hierarquia da pasta raiz "Clientes Tráfego Pago".
+ * Protege contra IDOR / leitura de arquivos fora da pasta de clientes.
  */
-function lerArquivoDrive_(fileId) {
-  if (!fileId) {
-    return { error: 'Parâmetro fileId obrigatório.' };
+function isFileInsideRootFolder_(file, rootFolderId) {
+  var visited = {};
+  var queue = [];
+  var parents = file.getParents();
+
+  while (parents.hasNext()) {
+    queue.push({ folder: parents.next(), depth: 1 });
   }
 
-  var file = DriveApp.getFileById(fileId);
-  var mimeType = file.getMimeType();
-  var nome = file.getName();
+  while (queue.length > 0) {
+    var current = queue.shift();
+    var folder = current.folder;
+    var depth = current.depth;
+    if (!folder || depth > MAX_FOLDER_TRAVERSAL_DEPTH) continue;
+
+    var folderId = folder.getId();
+    if (folderId === rootFolderId) {
+      return true;
+    }
+    if (visited[folderId]) continue;
+    visited[folderId] = true;
+
+    var up = folder.getParents();
+    while (up.hasNext()) {
+      queue.push({ folder: up.next(), depth: depth + 1 });
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Leitura sob demanda de arquivo no Google Drive para análise da assistente Dona.
+ * Restrito estritamente à pasta "Clientes Tráfego Pago", MIME types seguros e limite de 12 MB.
+ */
+function lerArquivoDrive_(fileId) {
+  if (!fileId || !/^[a-zA-Z0-9_-]{8,128}$/.test(fileId)) {
+    return { error: 'Identificador de arquivo inválido.' };
+  }
+
+  var roots = DriveApp.getFoldersByName(DRIVE_ROOT_FOLDER_NAME);
+  if (!roots.hasNext()) {
+    return { error: 'Pasta raiz autorizada não localizada no Google Drive.' };
+  }
+  var rootFolderId = roots.next().getId();
+
+  var file;
+  try {
+    file = DriveApp.getFileById(fileId);
+  } catch (e) {
+    return { error: 'Arquivo não encontrado ou sem permissão de acesso.' };
+  }
+
+  if (file.isTrashed() || !isFileInsideRootFolder_(file, rootFolderId)) {
+    return {
+      error: 'Acesso negado: o arquivo não pertence à pasta autorizada de clientes.',
+    };
+  }
+
+  var mimeType = String(file.getMimeType() || '').trim();
+  if (!ALLOWED_DRIVE_MIMES[mimeType]) {
+    return {
+      error:
+        'Tipo de arquivo não suportado para análise direta. Utilize PDF, Google Docs, DOCX, TXT ou imagem.',
+    };
+  }
+
+  var nome = String(file.getName() || 'Documento').slice(0, 180);
 
   if (mimeType === MimeType.GOOGLE_DOCS) {
     var docText = DocumentApp.openById(fileId).getBody().getText();
@@ -481,7 +594,14 @@ function lerArquivoDrive_(fileId) {
       nome: nome,
       mimeType: 'text/plain',
       formato: 'texto',
-      conteudo: docText,
+      conteudo: String(docText || '').slice(0, MAX_DRIVE_TEXT_CHARS),
+    };
+  }
+
+  var fileSize = Number(file.getSize() || 0);
+  if (fileSize > MAX_DRIVE_FILE_BYTES) {
+    return {
+      error: 'Arquivo excede o limite de 12 MB suportado para análise direta.',
     };
   }
 

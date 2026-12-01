@@ -1,7 +1,7 @@
 import React from 'react';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { BrandMark } from './BrandMark';
-import { UNAUTHORIZED_USER_MESSAGE } from '../utils/authAllowlist';
+import { UNAUTHORIZED_USER_MESSAGE } from '../utils/authMessages';
 
 interface LoginViewProps {
   status: 'checking' | 'unauthenticated' | 'unauthorized';

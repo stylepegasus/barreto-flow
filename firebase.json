@@ -1,0 +1,8 @@
+{
+  "firestore": {
+    "databaseId": "ai-studio-barretoadvocacia-3e8721fb-da1c-4be3-8558-712b29e5cfe7",
+    "rules": "firestore.rules",
+    "edition": "ENTERPRISE",
+    "dataAccessMode": "FIRESTORE_NATIVE"
+  }
+}

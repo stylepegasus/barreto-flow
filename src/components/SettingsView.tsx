@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   CheckCircle2,
   FolderOpen,
-  Link2,
   RefreshCw,
   RotateCcw,
   Sheet,
@@ -12,13 +11,13 @@ import {
   Check,
   ExternalLink,
   Layers,
+  Lock,
 } from 'lucide-react';
 import {
   AppsScriptSyncResult,
   SyncConfig,
   WorkspaceArchitectureSnapshot,
 } from '../types/honorarios';
-import { validateAppsScriptUrl } from '../utils/honorariosLogic';
 import { formatArchitectureReport } from '../utils/sheetArchitecture';
 
 interface SettingsViewProps {
@@ -38,7 +37,7 @@ interface SettingsViewProps {
   ) => Promise<void>;
   onSelectSheetTab: (tabTitle: string) => void;
   onToggleReadOnlyMode: (readOnly: boolean) => void;
-  onSyncAppsScript: (url: string) => Promise<void>;
+  onSyncAppsScript: () => Promise<void>;
   onResetDemo: () => void;
 }
 
@@ -58,27 +57,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onSyncAppsScript,
   onResetDemo,
 }) => {
-  const [appsScriptInput, setAppsScriptInput] = useState(config.appsScriptUrl);
   const [spreadsheetIdInput, setSpreadsheetIdInput] = useState(
     config.spreadsheetId
   );
-  const [urlError, setUrlError] = useState<string | null>(null);
   const [copiedReport, setCopiedReport] = useState(false);
-
-  useEffect(() => {
-    setAppsScriptInput(config.appsScriptUrl);
-  }, [config.appsScriptUrl]);
-
-  const handleAppsScriptSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const validation = validateAppsScriptUrl(appsScriptInput);
-    if (!validation.valid) {
-      setUrlError(validation.error ?? 'URL inválida.');
-      return;
-    }
-    setUrlError(null);
-    await onSyncAppsScript(appsScriptInput.trim());
-  };
 
   const handleCopyArchitecture = async () => {
     if (!architectureSnapshot) return;
@@ -480,73 +462,55 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </section>
       )}
 
-      {/* 2. URL do Web App do Google Apps Script */}
+      {/* 2. Sincronização Oficial (Servidor Autenticado · Planilha SSOT) */}
       <section className="rounded-xl border border-[#313131]/12 bg-white p-6 space-y-4">
-        <div>
-          <h2 className="font-serif text-lg font-bold text-[#313131]">
-            2. Web App do Google Apps Script
-          </h2>
-          <p className="mt-1 text-sm text-[#313131]/70">
-            Se o escritório utiliza um script publicado na planilha para integrar
-            Google Sheets, Calendar e Drive em um único endereço, cole a URL
-            abaixo.
-          </p>
-        </div>
-
-        <form onSubmit={handleAppsScriptSubmit} className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <label
-              htmlFor="apps-script-url"
-              className="block text-xs font-medium text-[#313131]/80"
-            >
-              URL do Web App do Google Apps Script
-            </label>
-            <div className="mt-1.5 flex flex-col gap-3 sm:flex-row">
-              <div className="relative flex-1">
-                <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#313131]/45" />
-                <input
-                  id="apps-script-url"
-                  type="url"
-                  value={appsScriptInput}
-                  onChange={(e) => {
-                    setAppsScriptInput(e.target.value);
-                    if (urlError) setUrlError(null);
-                  }}
-                  placeholder="https://script.google.com/macros/s/.../exec"
-                  className="w-full rounded-lg border border-[#313131]/20 bg-[#F6F3EC] py-2.5 pl-9 pr-3 text-sm text-[#313131] placeholder:text-[#313131]/45 focus:border-[#DCB14A] focus:bg-white focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={isSyncing}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#313131] px-5 py-2.5 text-sm font-medium text-[#FFFFFF] hover:bg-[#313131]/90 disabled:opacity-50 whitespace-nowrap shrink-0"
-              >
-                <RefreshCw
-                  className={`h-4 w-4 text-[#FFD559] ${
-                    isSyncing ? 'animate-spin' : ''
-                  }`}
-                />
-                {isSyncing ? 'Sincronizando Drive e Planilha...' : 'Sincronizar Agora'}
-              </button>
+            <div className="flex items-center gap-2">
+              <h2 className="font-serif text-lg font-bold text-[#313131]">
+                2. Sincronização Oficial (Servidor Barreto Flow)
+              </h2>
+              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-700/25 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                <Lock className="h-3 w-3" />
+                Protegido no Servidor
+              </span>
             </div>
-            {urlError && (
-              <p className="mt-2 text-xs text-red-700" role="alert">
-                {urlError}
-              </p>
-            )}
+            <p className="mt-1 text-sm text-[#313131]/70">
+              A integração com a planilha oficial{' '}
+              <strong className="font-medium text-[#313131]">
+                Barreto — Honorários (Ads Família)
+              </strong>
+              , Google Drive e Agenda é gerenciada exclusivamente no backend do
+              servidor com autenticação Firebase e segredo dedicado (sem URLs
+              expostas no navegador).
+            </p>
           </div>
-        </form>
+          <button
+            type="button"
+            onClick={() => void onSyncAppsScript()}
+            disabled={isSyncing}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#313131] px-5 py-2.5 text-sm font-medium text-[#FFFFFF] hover:bg-[#313131]/90 disabled:opacity-50 whitespace-nowrap shrink-0 self-start"
+          >
+            <RefreshCw
+              className={`h-4 w-4 text-[#FFD559] ${
+                isSyncing ? 'animate-spin' : ''
+              }`}
+            />
+            {isSyncing ? 'Sincronizando Drive e Planilha...' : 'Sincronizar Agora'}
+          </button>
+        </div>
 
         <div className="rounded-lg bg-[#F6F3EC] p-4 text-xs leading-relaxed text-[#313131]/75 space-y-1">
           <p className="font-semibold text-[#313131]">
-            Leitura via GET em Modo Somente Leitura:
+            Leitura Autenticada em Modo Somente Leitura (SWR 15s):
           </p>
           <p>
             Ao clicar em <strong>Sincronizar Agora</strong>, o painel consulta a
-            URL <code>/exec</code> exclusivamente via <strong>GET</strong>,
-            mapeando <code>clientes</code>, <code>parcelas</code>,{' '}
-            <code>driveEtapas</code> e <code>eventosAgenda</code> sem enviar
-            nenhuma modificação para a planilha ou agenda.
+            rota protegida <code>/api/workspace/sync</code> com seu token de
+            sessão Firebase, atualizando <code>clientes</code>,{' '}
+            <code>parcelas</code>, <code>driveEtapas</code> e{' '}
+            <code>eventosAgenda</code> sem enviar modificações para a planilha
+            ou agenda.
           </p>
         </div>
 

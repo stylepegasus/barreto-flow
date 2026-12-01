@@ -62,7 +62,6 @@ import {
   subscribeAppAuth,
 } from './services/googleAuth';
 import {
-  DEFAULT_APPS_SCRIPT_URL,
   discoverBarretoWorkspace,
   executeAtomicClientRegistration,
   executeAtomicInstallmentPayment,
@@ -71,9 +70,8 @@ import {
   inspectAndFetchGoogleSheet,
   invalidateAppsScriptSyncCache,
   invalidateServerWorkspaceCache,
-  postActionToAppsScript,
   syncCalendarBillingEvent,
-  syncFromAppsScriptWithSWR,
+  syncWorkspaceWithSWR,
   updateInstallmentInGoogleSheet,
   type AtomicRetryAction,
 } from './services/googleWorkspace';
@@ -135,29 +133,19 @@ export default function App() {
       // ignore storage errors
     }
 
-    const effectiveAppsScriptUrl =
-      (savedConfig?.appsScriptUrl ?? '').trim() || DEFAULT_APPS_SCRIPT_URL;
-    const cachedSwr = getCachedAppsScriptSync(effectiveAppsScriptUrl);
-    const hasWarmSwr = Boolean(
-      cachedSwr?.data?.clients && cachedSwr.data.clients.length > 0
-    );
-
     const initialConfig: SyncConfig = {
-      appsScriptUrl: effectiveAppsScriptUrl,
+      appsScriptUrl: '',
       spreadsheetId: savedConfig?.spreadsheetId ?? '',
       spreadsheetName:
         savedConfig?.spreadsheetName ?? 'Barreto — Honorários (Ads Família)',
       driveRootFolderName: 'Clientes Tráfego Pago',
-      lastSyncedAt: hasWarmSwr && cachedSwr
-        ? new Date(cachedSwr.cachedAt).toISOString()
-        : null,
-      sourceMode: hasWarmSwr ? 'apps_script' : 'demo',
+      lastSyncedAt: null,
+      sourceMode: 'demo',
       readOnlyMode: savedConfig?.readOnlyMode ?? true,
     };
 
     return {
       initialConfig,
-      cachedSwr: hasWarmSwr ? cachedSwr : null,
     };
   }, []);
 
@@ -169,9 +157,6 @@ export default function App() {
   );
 
   const [clients, setClients] = useState<EnrichedClientCase[]>(() => {
-    if (initialBootstrap.cachedSwr?.data.clients.length) {
-      return initialBootstrap.cachedSwr.data.clients;
-    }
     try {
       const saved = localStorage.getItem(STORAGE_DEMO_CLIENTS_KEY);
       if (saved) {
@@ -191,14 +176,10 @@ export default function App() {
     useState<WorkspaceArchitectureSnapshot | null>(null);
   const [appsScriptSummary, setAppsScriptSummary] = useState<
     AppsScriptSyncResult['summary'] | null
-  >(() => initialBootstrap.cachedSwr?.data.summary ?? null);
-  const [parseIssues, setParseIssues] = useState<RowParseIssue[]>(
-    () => initialBootstrap.cachedSwr?.data.parseIssues ?? []
-  );
+  >(null);
+  const [parseIssues, setParseIssues] = useState<RowParseIssue[]>([]);
   const [healthReport, setHealthReport] =
-    useState<PortfolioHealthReport | null>(
-      () => initialBootstrap.cachedSwr?.data.healthReport ?? null
-    );
+    useState<PortfolioHealthReport | null>(null);
   const [isRevalidatingSWR, setIsRevalidatingSWR] = useState(false);
   const [pendingRetryActions, setPendingRetryActions] = useState<
     PendingAtomicRetryItem[]
@@ -236,23 +217,15 @@ export default function App() {
 
   const [calendarEvents, setCalendarEvents] = useState<
     AppsScriptCalendarEventRow[]
-  >(() => initialBootstrap.cachedSwr?.data.calendarEvents ?? []);
-  const [driveEtapas, setDriveEtapas] = useState<AppsScriptDriveEtapaRow[]>(
-    () => initialBootstrap.cachedSwr?.data.driveEtapas ?? []
-  );
+  >([]);
+  const [driveEtapas, setDriveEtapas] = useState<AppsScriptDriveEtapaRow[]>([]);
   const [officialDashboard, setOfficialDashboard] =
-    useState<AppsScriptDashboardSnapshot | null>(
-      () => initialBootstrap.cachedSwr?.data.officialDashboard ?? null
-    );
+    useState<AppsScriptDashboardSnapshot | null>(null);
   const [paymentsLedger, setPaymentsLedger] = useState<AppsScriptPaymentRow[]>(
-    () => initialBootstrap.cachedSwr?.data.payments ?? []
+    []
   );
-  const [contractsRef, setContractsRef] = useState<AppsScriptContractRow[]>(
-    () => initialBootstrap.cachedSwr?.data.contracts ?? []
-  );
-  const [zapSignRefs, setZapSignRefs] = useState<AppsScriptZapSignRefRow[]>(
-    () => initialBootstrap.cachedSwr?.data.zapSignRefs ?? []
-  );
+  const [contractsRef, setContractsRef] = useState<AppsScriptContractRow[]>([]);
+  const [zapSignRefs, setZapSignRefs] = useState<AppsScriptZapSignRefRow[]>([]);
   const [isAutoSyncing, setIsAutoSyncing] = useState(false);
   const [autoSyncError, setAutoSyncError] = useState<string | null>(null);
   const autoSyncTriggeredRef = useRef(false);
@@ -497,6 +470,9 @@ export default function App() {
           prev === 'unauthorized' ? 'unauthorized' : 'unauthenticated'
         );
       },
+      onAuthError: (message) => {
+        setAuthError(message);
+      },
     });
     return () => unsubscribe();
   }, []);
@@ -508,16 +484,10 @@ export default function App() {
     }, 5000);
   }, []);
 
-  const invalidateWorkspaceCaches = useCallback(
-    async (appsScriptUrl?: string) => {
-      const targetUrl =
-        (appsScriptUrl ?? config.appsScriptUrl ?? '').trim() ||
-        DEFAULT_APPS_SCRIPT_URL;
-      const idToken = await getFirebaseIdToken().catch(() => null);
-      await invalidateServerWorkspaceCache(idToken, targetUrl);
-    },
-    [config.appsScriptUrl]
-  );
+  const invalidateWorkspaceCaches = useCallback(async () => {
+    const idToken = await getFirebaseIdToken().catch(() => null);
+    await invalidateServerWorkspaceCache(idToken);
+  }, []);
 
   const enqueueAtomicRetryActions = useCallback(
     (clientName: string, retryActions: AtomicRetryAction[]) => {
@@ -737,8 +707,14 @@ export default function App() {
     try {
       const res = await signInAppWithGoogle();
       if (!res.authorized) {
-        setAuthStatus('unauthorized');
-        setRejectedEmail(res.rejectedEmail || null);
+        if (res.error) {
+          setAuthStatus('unauthenticated');
+          setRejectedEmail(null);
+          setAuthError(res.error);
+        } else {
+          setAuthStatus('unauthorized');
+          setRejectedEmail(res.rejectedEmail || null);
+        }
         setGoogleUserEmail(null);
         setGoogleConnected(false);
         return;
@@ -822,12 +798,11 @@ export default function App() {
   const applyAppsScriptSyncResult = useCallback(
     (
       result: EnrichedAppsScriptSyncResult,
-      effectiveUrl: string,
       meta?: { fromCache?: boolean; isStale?: boolean; isBackground?: boolean }
     ) => {
       if (result.clients.length === 0) {
         const emptyMsg =
-          'O Web App respondeu, mas não retornou registros de clientes.';
+          'O servidor respondeu, mas não retornou registros de clientes.';
         setAutoSyncError(emptyMsg);
         setSyncMessage({
           type: 'error',
@@ -848,7 +823,7 @@ export default function App() {
       setAutoSyncError(null);
       setConfig((prev) => ({
         ...prev,
-        appsScriptUrl: effectiveUrl,
+        appsScriptUrl: '',
         lastSyncedAt: new Date().toISOString(),
         sourceMode: 'apps_script',
       }));
@@ -876,11 +851,7 @@ export default function App() {
   );
 
   const handleSyncAppsScript = useCallback(
-    async (
-      url?: string,
-      options?: { forceRefresh?: boolean; background?: boolean }
-    ) => {
-      const effectiveUrl = (url ?? '').trim() || DEFAULT_APPS_SCRIPT_URL;
+    async (options?: { forceRefresh?: boolean; background?: boolean }) => {
       const forceRefresh = options?.forceRefresh ?? false;
       const isBackground = options?.background ?? false;
       const requestSeq = ++syncRequestSeqRef.current;
@@ -896,7 +867,7 @@ export default function App() {
       }
 
       try {
-        const swrResult = await syncFromAppsScriptWithSWR(effectiveUrl, {
+        const swrResult = await syncWorkspaceWithSWR(getFirebaseIdToken, {
           forceRefresh,
           freshTtlMs: SSOT_SWR_FRESH_TTL_MS,
           maxStaleMs: SSOT_SWR_MAX_STALE_MS,
@@ -907,7 +878,7 @@ export default function App() {
             isRevalidatingRef.current = false;
             setIsRevalidatingSWR(false);
             lastBackgroundRevalidateAtRef.current = Date.now();
-            applyAppsScriptSyncResult(fresh, effectiveUrl, {
+            applyAppsScriptSyncResult(fresh, {
               isBackground: true,
             });
           },
@@ -935,7 +906,7 @@ export default function App() {
 
         // Apply mapped snapshot immediately (0ms wait on cache hit / stale hit)
         if (!isBackground || !swrResult.fromCache || swrResult.isStale) {
-          applyAppsScriptSyncResult(swrResult.data, effectiveUrl, {
+          applyAppsScriptSyncResult(swrResult.data, {
             fromCache: swrResult.fromCache,
             isStale: swrResult.isStale,
             isBackground: isBackground && !swrResult.fromCache,
@@ -949,7 +920,7 @@ export default function App() {
           const errorText =
             err instanceof Error && err.message
               ? err.message
-              : 'Não foi possível conectar à URL do Google Apps Script informada.';
+              : 'Não foi possível sincronizar a planilha oficial no servidor.';
           setAutoSyncError(errorText);
           setSyncMessage({
             type: 'error',
@@ -982,55 +953,49 @@ export default function App() {
       return;
     }
 
-    const effectiveUrl =
-      (config.appsScriptUrl ?? '').trim() || DEFAULT_APPS_SCRIPT_URL;
-    const cached = getCachedAppsScriptSync(effectiveUrl);
+    const cached = getCachedAppsScriptSync();
     if (cached && now <= cached.freshUntil) {
       return;
     }
 
     lastBackgroundRevalidateAtRef.current = now;
-    void handleSyncAppsScript(effectiveUrl, {
+    void handleSyncAppsScript({
       forceRefresh: false,
       background: true,
     });
-  }, [authStatus, config.appsScriptUrl, config.sourceMode, handleSyncAppsScript]);
+  }, [authStatus, config.sourceMode, handleSyncAppsScript]);
 
   const handleRefreshPortfolio = useCallback(async () => {
     if (config.sourceMode === 'google_workspace' && googleConnected) {
       await handleSyncGoogleWorkspace(config.spreadsheetId || undefined);
       return;
     }
-    await handleSyncAppsScript(
-      config.appsScriptUrl || DEFAULT_APPS_SCRIPT_URL,
-      { forceRefresh: true }
-    );
+    await handleSyncAppsScript({ forceRefresh: true });
   }, [
-    config.appsScriptUrl,
     config.sourceMode,
     config.spreadsheetId,
     googleConnected,
     handleSyncAppsScript,
   ]);
 
-  // Initial aggressive SWR load upon authorization (instant when warm cache exists)
+  // Initial aggressive SWR load strictly after authorization (0ms when warm session cache exists)
   useEffect(() => {
     if (authStatus === 'authorized' && !autoSyncTriggeredRef.current) {
       autoSyncTriggeredRef.current = true;
-      const effectiveUrl =
-        (config.appsScriptUrl ?? '').trim() || DEFAULT_APPS_SCRIPT_URL;
-      const hasWarmCache = Boolean(
-        getCachedAppsScriptSync(effectiveUrl)?.data?.clients?.length
-      );
-      if (hasWarmCache) {
-        // Warm cache already hydrated state synchronously -> silently revalidate in background
-        void handleSyncAppsScript(effectiveUrl, {
+      const warmCache = getCachedAppsScriptSync();
+      if (warmCache?.data?.clients?.length) {
+        const isStale = Date.now() > warmCache.freshUntil;
+        applyAppsScriptSyncResult(warmCache.data, {
+          fromCache: true,
+          isStale,
+        });
+        void handleSyncAppsScript({
           forceRefresh: false,
           background: true,
         });
       } else {
         setIsAutoSyncing(true);
-        void handleSyncAppsScript(effectiveUrl, {
+        void handleSyncAppsScript({
           forceRefresh: false,
           background: false,
         }).finally(() => {
@@ -1038,7 +1003,7 @@ export default function App() {
         });
       }
     }
-  }, [authStatus, config.appsScriptUrl, handleSyncAppsScript]);
+  }, [authStatus, applyAppsScriptSyncResult, handleSyncAppsScript]);
 
   // Agile SWR revalidation when returning to window or browser tab
   useEffect(() => {
@@ -1146,7 +1111,6 @@ export default function App() {
             paidDateISO: todayISO,
             parentDriveFolderId: cachedDriveSummary?.rootFolderId ?? undefined,
             readOnlyMode: config.readOnlyMode,
-            appsScriptUrlToInvalidate: config.appsScriptUrl,
           });
 
           if (!txResult.ssotCommitted) {
@@ -1160,7 +1124,7 @@ export default function App() {
           atomicPaymentHandled = true;
           updatedDriveFolderUrl = txResult.data?.driveFolderUrl;
           updatedCalendarEventId = txResult.data?.calendarEventId;
-          void invalidateWorkspaceCaches(config.appsScriptUrl);
+          void invalidateWorkspaceCaches();
 
           if (txResult.partialFailure && txResult.retryActions.length > 0) {
             enqueueAtomicRetryActions(
@@ -1184,7 +1148,7 @@ export default function App() {
               item.sheetRowNumber,
               { statusOrPaidDate: formatDateBR(todayISO) }
             );
-            void invalidateWorkspaceCaches(config.appsScriptUrl);
+            void invalidateWorkspaceCaches();
           } else if (type === 'reschedule' && newDueDateISO) {
             if (item.sheetRowNumber) {
               await updateInstallmentInGoogleSheet(
@@ -1201,24 +1165,8 @@ export default function App() {
               dateISO: newDueDateISO,
               eventId: item.calendarEventId,
             });
-            void invalidateWorkspaceCaches(config.appsScriptUrl);
+            void invalidateWorkspaceCaches();
           }
-        } else if (
-          config.sourceMode === 'apps_script' &&
-          config.appsScriptUrl
-        ) {
-          await postActionToAppsScript(
-            config.appsScriptUrl,
-            {
-              action: type === 'pay' ? 'mark_paid' : 'reschedule',
-              installmentId: item.id,
-              clientId: item.clientId,
-              paidDate: type === 'pay' ? todayISO : undefined,
-              newDueDate: newDueDateISO,
-            },
-            config.readOnlyMode
-          );
-          void invalidateWorkspaceCaches(config.appsScriptUrl);
         }
       }
 
@@ -1392,7 +1340,6 @@ export default function App() {
           client: newClient,
           parentDriveFolderId: cachedDriveSummary?.rootFolderId ?? undefined,
           readOnlyMode: config.readOnlyMode,
-          appsScriptUrlToInvalidate: config.appsScriptUrl,
         });
 
         if (!txResult.ssotCommitted) {
@@ -1403,7 +1350,7 @@ export default function App() {
           return;
         }
 
-        void invalidateWorkspaceCaches(config.appsScriptUrl);
+        void invalidateWorkspaceCaches();
         const persistedClient: EnrichedClientCase = {
           ...newClient,
           driveFolderUrl:
@@ -1427,34 +1374,6 @@ export default function App() {
         setIsSavingAction(false);
       }
       return;
-    }
-
-    if (
-      !config.readOnlyMode &&
-      config.sourceMode === 'apps_script' &&
-      config.appsScriptUrl
-    ) {
-      setIsSavingAction(true);
-      try {
-        await postActionToAppsScript(
-          config.appsScriptUrl,
-          {
-            action: 'create_client',
-            client: newClient,
-          },
-          config.readOnlyMode
-        );
-        void invalidateWorkspaceCaches(config.appsScriptUrl);
-      } catch (err: unknown) {
-        showToast(
-          err instanceof Error && err.message
-            ? err.message
-            : 'Não foi possível enviar o novo cliente para o Apps Script.'
-        );
-        return;
-      } finally {
-        setIsSavingAction(false);
-      }
     }
 
     setClients((prev) => [newClient, ...prev]);
@@ -1519,7 +1438,7 @@ export default function App() {
       }
 
       setPendingRetryActions((prev) => prev.filter((item) => item.id !== retryId));
-      void invalidateWorkspaceCaches(config.appsScriptUrl);
+      void invalidateWorkspaceCaches();
       showToast(`Ação concluída com sucesso: ${target.action.description}.`);
     } finally {
       setRetryingActionId(null);
@@ -1854,9 +1773,9 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setIsAutoSyncing(true);
-                    void handleSyncAppsScript(
-                      config.appsScriptUrl || DEFAULT_APPS_SCRIPT_URL
-                    ).finally(() => setIsAutoSyncing(false));
+                    void handleSyncAppsScript({ forceRefresh: true }).finally(
+                      () => setIsAutoSyncing(false)
+                    );
                   }}
                   disabled={isSyncing}
                   data-testid="retry-apps-script-sync-btn"
@@ -1961,8 +1880,8 @@ export default function App() {
               onSyncGoogleWorkspace={handleSyncGoogleWorkspace}
               onSelectSheetTab={handleSelectSheetTab}
               onToggleReadOnlyMode={handleToggleReadOnlyMode}
-              onSyncAppsScript={(url) =>
-                handleSyncAppsScript(url, { forceRefresh: true })
+              onSyncAppsScript={() =>
+                handleSyncAppsScript({ forceRefresh: true })
               }
               onResetDemo={handleResetDemo}
             />
@@ -2047,7 +1966,6 @@ export default function App() {
         clients={clients}
         calendarEvents={calendarEvents}
         todayISO={todayISO}
-        appsScriptUrl={config.appsScriptUrl}
         contextExtras={assistantContextExtras}
         pendingDocumentRequest={pendingDocumentRequest}
         onClearPendingDocumentRequest={() => setPendingDocumentRequest(null)}

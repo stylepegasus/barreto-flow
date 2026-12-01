@@ -25,7 +25,6 @@ import {
   AssistantContextExtras,
   MAX_HISTORY_TURNS,
   buildDocumentAnalysisPrompt,
-  buildPortfolioContextSummary,
   findDocumentReferenceInQuery,
   getActiveTabLabel,
 } from '../utils/assistantContext';
@@ -45,7 +44,6 @@ interface AssistantChatWidgetProps {
   clients: ClientCase[];
   calendarEvents: AppsScriptCalendarEventRow[];
   todayISO: string;
-  appsScriptUrl: string;
   contextExtras?: AssistantContextExtras;
   pendingDocumentRequest: PendingDocumentAnalysisRequest | null;
   onClearPendingDocumentRequest: () => void;
@@ -110,9 +108,6 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
   messages,
   onMessagesChange,
   clients,
-  calendarEvents,
-  todayISO,
-  appsScriptUrl,
   contextExtras,
   pendingDocumentRequest,
   onClearPendingDocumentRequest,
@@ -130,15 +125,20 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
   const messagesRef = useRef<ChatMessage[]>(messages);
   messagesRef.current = messages;
 
-  const portfolioContext = useMemo(
-    () =>
-      buildPortfolioContextSummary(
-        clients,
-        calendarEvents,
-        todayISO,
-        contextExtras
-      ),
-    [clients, calendarEvents, todayISO, contextExtras]
+  const sessionStatePayload = useMemo(
+    () => ({
+      activeTab: contextExtras?.activeTab,
+      selectedMonthKey: contextExtras?.selectedMonthKey,
+      readOnlyMode: contextExtras?.readOnlyMode,
+      activeFilters: contextExtras?.activeFilters,
+      focusedClientName: contextExtras?.focusedClientName ?? undefined,
+      focusedInstallment: contextExtras?.focusedInstallment ?? undefined,
+      goalsByMonth: contextExtras?.goalsByMonth,
+      defaultGoal: contextExtras?.defaultGoal,
+      simulatorInputs: contextExtras?.simulatorInputs,
+      simulatorOutputs: contextExtras?.simulatorOutputs,
+    }),
+    [contextExtras]
   );
 
   const totalDriveFiles = useMemo(
@@ -223,8 +223,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
         setLoadingStage('reading_drive');
         const fileData = await fetchDriveFileContentAuthenticated(
           idToken,
-          detectedDoc.file.id,
-          appsScriptUrl
+          detectedDoc.file.id
         );
         documentAttachment = fileData;
       }
@@ -240,7 +239,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
         body: JSON.stringify({
           message: trimmed,
           history: historySnapshot,
-          portfolioContext,
+          sessionState: sessionStatePayload,
           documentAttachment,
         }),
       });

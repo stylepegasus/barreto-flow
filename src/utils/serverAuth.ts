@@ -83,6 +83,7 @@ export async function verifyFirebaseIdTokenAndAllowlist(
     projectId: string;
     nowSeconds?: number;
     certsProvider?: () => Promise<Record<string, string>>;
+    allowedEmailsEnv?: string;
   }
 ): Promise<VerifiedTokenResult> {
   if (!bearerHeader || !bearerHeader.startsWith('Bearer ')) {
@@ -181,16 +182,23 @@ export async function verifyFirebaseIdTokenAndAllowlist(
     return {
       ok: false,
       status: 403,
-      error: 'Conta Google sem e-mail identificado. Acesso negado.',
+      error: 'Acesso não autorizado.',
     };
   }
 
-  if (!isAuthorizedEmail(email)) {
+  if (claims.email_verified !== true) {
     return {
       ok: false,
       status: 403,
-      email,
-      error: 'Acesso negado: este e-mail não está na lista de contas autorizadas.',
+      error: 'Conta Google sem e-mail verificado. Acesso negado.',
+    };
+  }
+
+  if (!isAuthorizedEmail(email, options.allowedEmailsEnv)) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Acesso não autorizado.',
     };
   }
 

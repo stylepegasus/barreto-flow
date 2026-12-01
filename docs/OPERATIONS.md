@@ -20,8 +20,8 @@ Documento operacional de produção do **Barreto Flow — Barreto Advocacia Espe
 ## 2. Variáveis de Ambiente (sem segredos em repositório)
 
 Consulte [`.env.example`](../.env.example) para o modelo completo. Em produção no Cloud Run estão configuradas:
-- **Obrigatórias:** `GEMINI_API_KEY`, `ZAPSIGN_API_TOKEN`, `NODE_ENV=production` (e `PORT=8080` injetado pelo Cloud Run).
-- **Recomendadas:** `FIREBASE_PROJECT_ID`, `APPS_SCRIPT_URL`, `APP_URL`.
+- **Obrigatórias:** `GEMINI_API_KEY`, `ZAPSIGN_API_TOKEN`, `APPS_SCRIPT_URL`, `APPS_SCRIPT_SECRET`, `AUTHORIZED_EMAILS`, `NODE_ENV=production` (e `PORT=8080` injetado pelo Cloud Run).
+- **Recomendadas:** `FIREBASE_PROJECT_ID`, `APP_URL`.
 
 ## 3. Autenticação, Domínios Autorizados e OAuth
 
@@ -31,8 +31,8 @@ Todos os domínios de Cloud Run e AI Studio foram adicionados em **Firebase Cons
 - `barreto-flow-git-137290765564.europe-west1.run.app`
 - `barreto-flow.ai.studio`
 
-### Contas Autorizadas (Allowlist)
-O acesso à interface e às APIs protegidas (`/api/workspace/*`, `/api/zapsign/signed`, `/api/assistant/chat`) é restrito via verificação criptográfica de ID Token Firebase + allowlist em `src/utils/authAllowlist.ts`.
+### Contas Autorizadas (Allowlist Exclusiva no Servidor)
+O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspace/*`, `/api/zapsign/signed`, `/api/assistant/chat`) é validado exclusivamente no backend (`src/utils/serverAuth.ts` + `src/utils/authAllowlist.ts` via `process.env.AUTHORIZED_EMAILS`), exigindo verificação criptográfica de ID Token Firebase RS256 e `claims.email_verified === true`. Nenhum e-mail da allowlist nem URL de Apps Script é embutido no bundle público do navegador.
 
 ### Identidade Visual no Popup OAuth do Google
 - Os metadados da aplicação (`index.html` e `metadata.json`) exibem exclusivamente **"Barreto Flow — Barreto Advocacia Especializada"**.
@@ -69,3 +69,9 @@ O acesso à interface e às APIs protegidas (`/api/workspace/*`, `/api/zapsign/s
   - Nova rota autenticada `GET /api/workspace/drive-file` protegida por `requireAuthorizedUser` (ID Token Firebase + allowlist) + validação estrita de `fileId` e URL permitida do Apps Script.
 - **Avatar Editorial da Dona:**
   - Novo componente `src/components/DonaAvatar.tsx` + asset otimizado `public/assets/dona-avatar-v1.jpg` (320×320, ~20 KB, mulher ruiva executiva em estética editorial alinhada à paleta `#313131` / `#F6F3EC` / `#DCB14A`) com fallback SVG ilustrado confiável no FAB, cabeçalho, boas-vindas, bolhas de resposta e botão *Analisar com a Dona*.
+
+### 2026-11-30 — Fase 1 de Blindagem de Segurança (Dados, Autenticação, Drive IDOR e Dona)
+- **Eliminação da Brecha do Apps Script no Navegador:** removidos `DEFAULT_APPS_SCRIPT_URL`, `fetchAppsScriptNetwork` e `fetchDriveFileContent` do frontend; todo o SWR de 15s e leitura de documentos trafegam exclusivamente por `GET /api/workspace/sync` e `GET /api/workspace/drive-file` com `Authorization: Bearer <Firebase ID Token>`. O servidor usa estritamente `process.env.APPS_SCRIPT_URL` + `process.env.APPS_SCRIPT_SECRET` (rejeitando parâmetros `url` vindos do cliente).
+- **Apps Script Blindado (`v2.1-ssot-hardened`) & Anti-IDOR no Drive:** `docs/apps-script/Code.gs` exige `APPS_SCRIPT_SHARED_SECRET` (via `PropertiesService`), valida ancestralidade na pasta `"Clientes Tráfego Pago"`, verifica `file.getSize() <= 12 MB` antes de `getBytes()` e impõe allowlist de MIME types. No servidor, `/api/workspace/drive-file` restringe a leitura à whitelist de arquivos sincronizados da carteira ativa e valida `ALLOWED_ASSISTANT_DOCUMENT_MIMES`.
+- **Allowlist Exclusiva no Servidor & Firestore Default-Deny:** removida a lista de e-mails do bundle público (`dist/assets/*.js`), criada a rota `GET /api/auth/session`, exigido `claims.email_verified === true` em `serverAuth.ts` e adicionado `firestore.rules` com bloqueio total (`allow read, write: if false;`).
+- **Hardening da Assistente Dona:** contexto da carteira montado diretamente no servidor a partir do snapshot SSOT em cache (ignorando `portfolioContext` livre do cliente), dados externos delimitados com regra explícita anti-prompt-injection, remoção de CPF de `caseType` e redação de CPFs/telefones/e-mails pessoais no contexto enviado ao Gemini.

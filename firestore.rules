@@ -1,0 +1,24 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Barreto Flow (Barreto Advocacia)
+// ===============================================================
+//
+// O aplicativo Barreto Flow utiliza a planilha oficial Google Sheets
+// ("Barreto — Honorários (Ads Família)") via backend autenticado no
+// Cloud Run como fonte única de verdade (SSOT).
+//
+// Nenhuma coleção ou documento do Cloud Firestore é lido ou gravado
+// pelo cliente Web ou pelo servidor Node.js.
+//
+// Política adotada: Default Deny absoluto (bloqueio total de leitura
+// e gravação para clientes externos e autenticados).
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

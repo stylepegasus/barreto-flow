@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_APPS_SCRIPT_URL,
   batchFetchSheetRanges,
   executeAtomicClientRegistration,
   executeAtomicInstallmentPayment,
@@ -9,90 +8,102 @@ import {
   fetchDriveFileContentAuthenticated,
   invalidateAppsScriptSyncCache,
   invalidateServerWorkspaceCache,
-  syncFromAppsScriptUrl,
-  syncFromAppsScriptWithSWR,
+  syncWorkspaceFromServer,
+  syncWorkspaceWithSWR,
 } from './googleWorkspace';
 import type { ClientCase } from '../types/honorarios';
 
-const EXPECTED_OFFICIAL_URL =
-  'https://script.google.com/macros/s/AKfycbxz9gSeBsBVBAWNbLZOn4S4NSWQop7sk7FokMc_0bFzDqdLxRzGlmkDYAe1fFA5ruM2wA/exec';
+function buildServerSnapshot(version: number) {
+  return {
+    clients: [
+      {
+        id: `R00${version}`,
+        fullName: `Cliente Versão ${version}`,
+        phone: '61999990000',
+        caseType: 'Direito de Família',
+        driveStage: '01- Etapa Luis' as const,
+        driveFolderUrl: 'https://drive.google.com/drive/folders/real-1',
+        modality: 'Parcelado' as const,
+        contractedTotal: 1500 * version,
+        installments: [],
+        syncWarnings: [],
+      },
+    ],
+    calendarEvents: [],
+    driveEtapas: [
+      {
+        etapa: '01- Etapa Luis',
+        nomePasta: `Cliente Versão ${version}`,
+        urlPasta: 'https://drive.google.com/drive/folders/real-1',
+      },
+    ],
+    parseIssues: [],
+    healthReport: {
+      checkedAt: '2026-11-30T12:00:00Z',
+      ssotAuthority: 'Google Sheets' as const,
+      totalClients: 1,
+      healthyClientsCount: 1,
+      clientsWithWarningsCount: 0,
+      missingDriveCount: 0,
+      missingCalendarEventsCount: 0,
+      corruptedRowsCount: 0,
+      parseIssues: [],
+      warningsByClientId: {},
+      healthByClientId: {},
+    },
+    summary: {
+      syncedAt: '2026-11-30T12:00:00Z',
+      clientesCount: 1,
+      parcelasCount: 0,
+      driveEtapasCount: 1,
+      matchedDriveCount: 1,
+      driveFilesCount: 0,
+      eventosAgendaCount: 0,
+    },
+  };
+}
 
-test('DEFAULT_APPS_SCRIPT_URL matches the official fixed Web App URL', () => {
-  assert.equal(DEFAULT_APPS_SCRIPT_URL, EXPECTED_OFFICIAL_URL);
-});
-
-test('syncFromAppsScriptUrl uses DEFAULT_APPS_SCRIPT_URL via GET (Somente Leitura) and returns real state replacing demo', async () => {
+test('syncWorkspaceFromServer calls authenticated /api/workspace/sync without client Apps Script URL', async () => {
   const originalFetch = globalThis.fetch;
   let capturedUrl = '';
   let capturedMethod = '';
+  let capturedAuth = '';
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     capturedUrl = String(input);
     capturedMethod = String(init?.method ?? 'GET');
-    return new Response(
-      JSON.stringify({
-        clientes: [
-          {
-            id: 'R001',
-            nome: 'Cliente Real Planilha',
-            totalContratado: 4500,
-            modalidade: 'Parcelado',
-            parcelasRegulares: 3,
-          },
-        ],
-        parcelas: [
-          {
-            idParcela: 'RP01',
-            idCliente: 'R001',
-            cliente: 'Cliente Real Planilha',
-            parcela: '1/3',
-            vencimento: '2026-11-20',
-            previsto: 1500,
-            recebido: 0,
-            faltaReceber: 1500,
-            situacao: 'Em aberto',
-          },
-        ],
-        driveEtapas: [
-          {
-            etapa: '01- Etapa Luis',
-            nomePasta: 'Cliente Real Planilha',
-            urlPasta: 'https://drive.google.com/drive/folders/real-1',
-          },
-          {
-            etapa: 'ZZ - Encerrados',
-            nomePasta: 'Cliente Antigo Encerrado',
-            urlPasta: 'https://drive.google.com/drive/folders/encerrado-1',
-          },
-        ],
-        eventosAgenda: [],
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    capturedAuth = headers.Authorization ?? '';
+    return new Response(JSON.stringify(buildServerSnapshot(1)), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }) as typeof fetch;
 
   try {
-    const result = await syncFromAppsScriptUrl();
-    assert.equal(capturedUrl, EXPECTED_OFFICIAL_URL);
+    const result = await syncWorkspaceFromServer('firebase-token-abc');
+    assert.equal(capturedUrl, '/api/workspace/sync');
     assert.equal(capturedMethod, 'GET');
+    assert.equal(capturedAuth, 'Bearer firebase-token-abc');
     assert.equal(result.clients.length, 1);
-    assert.equal(result.clients[0].fullName, 'Cliente Real Planilha');
-    assert.equal(result.driveEtapas.length, 2);
-    assert.equal(result.driveEtapas[1].etapa, 'ZZ - Encerrados');
+    assert.equal(result.clients[0].fullName, 'Cliente Versão 1');
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test('syncFromAppsScriptUrl throws a clear Portuguese error when the Web App returns an HTTP error', async () => {
+test('syncWorkspaceFromServer throws a clear Portuguese error when server returns HTTP error', async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async () =>
-    new Response('Service Unavailable', { status: 503 })) as typeof fetch;
+    new Response(
+      JSON.stringify({ error: 'Sessão expirada ou sem autorização.' }),
+      { status: 401 }
+    )) as typeof fetch;
 
   try {
     await assert.rejects(
-      () => syncFromAppsScriptUrl(DEFAULT_APPS_SCRIPT_URL),
-      /erro 503/i
+      () => syncWorkspaceFromServer('expired-token'),
+      /Sessão expirada/i
     );
   } finally {
     globalThis.fetch = originalFetch;
@@ -100,59 +111,54 @@ test('syncFromAppsScriptUrl throws a clear Portuguese error when the Web App ret
   }
 });
 
-test('syncFromAppsScriptWithSWR serves fresh/stale cache instantaneously and revalidates in background', async () => {
+test('syncWorkspaceWithSWR serves fresh/stale cache instantaneously and revalidates in background via authenticated /api/workspace/sync', async () => {
   invalidateAppsScriptSyncCache();
   const originalFetch = globalThis.fetch;
   let fetchCount = 0;
+  const calledUrls: string[] = [];
 
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     fetchCount += 1;
-    return new Response(
-      JSON.stringify({
-        clientes: [
-          {
-            id: `C-${fetchCount}`,
-            nome: `Cliente Versão ${fetchCount}`,
-            totalContratado: 1500 * fetchCount,
-            modalidade: 'Parcelado',
-          },
-        ],
-        parcelas: [],
-        driveEtapas: [],
-        eventosAgenda: [],
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    calledUrls.push(String(input));
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    assert.equal(headers.Authorization, 'Bearer swr-id-token');
+    return new Response(JSON.stringify(buildServerSnapshot(fetchCount)), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }) as typeof fetch;
+
+  const getIdToken = async () => 'swr-id-token';
 
   try {
     // 1. Initial load (cache miss)
-    const first = await syncFromAppsScriptWithSWR(DEFAULT_APPS_SCRIPT_URL, {
+    const first = await syncWorkspaceWithSWR(getIdToken, {
       freshTtlMs: 60_000,
     });
     assert.equal(first.fromCache, false);
     assert.equal(first.isStale, false);
     assert.equal(first.data.clients[0].fullName, 'Cliente Versão 1');
     assert.equal(fetchCount, 1);
+    assert.equal(calledUrls[0], '/api/workspace/sync');
 
     // 2. Fresh cache hit -> zero additional network requests
-    const freshHit = await syncFromAppsScriptWithSWR(DEFAULT_APPS_SCRIPT_URL, {
+    const freshHit = await syncWorkspaceWithSWR(getIdToken, {
       freshTtlMs: 60_000,
     });
     assert.equal(freshHit.fromCache, true);
     assert.equal(freshHit.isStale, false);
     assert.equal(fetchCount, 1);
 
-    // 3. Stale hit (seed with 0ms fresh TTL) -> returns stale immediately & revalidates in background
-    invalidateAppsScriptSyncCache(DEFAULT_APPS_SCRIPT_URL);
-    await syncFromAppsScriptWithSWR(DEFAULT_APPS_SCRIPT_URL, {
+    // 3. Stale hit (seed with expired fresh TTL) -> returns stale immediately & revalidates in background
+    invalidateAppsScriptSyncCache();
+    await syncWorkspaceWithSWR(getIdToken, {
       freshTtlMs: -10,
       maxStaleMs: 60_000,
     });
     assert.equal(fetchCount, 2);
 
     let revalidatedName = '';
-    const staleHit = await syncFromAppsScriptWithSWR(DEFAULT_APPS_SCRIPT_URL, {
+    const staleHit = await syncWorkspaceWithSWR(getIdToken, {
       freshTtlMs: 60_000,
       maxStaleMs: 60_000,
       onRevalidated: (fresh) => {
@@ -462,21 +468,18 @@ test('invalidateServerWorkspaceCache clears local cache and calls POST /api/work
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }) as typeof fetch;
 
-    const ok = await invalidateServerWorkspaceCache(
-      'firebase-id-token-123',
-      EXPECTED_OFFICIAL_URL
-    );
+    const ok = await invalidateServerWorkspaceCache('firebase-id-token-123');
     assert.equal(ok, true);
     assert.equal(capturedUrl, '/api/workspace/cache/invalidate');
     assert.equal(capturedMethod, 'POST');
     assert.equal(capturedAuth, 'Bearer firebase-id-token-123');
-    assert.equal(JSON.parse(capturedBody).url, EXPECTED_OFFICIAL_URL);
+    assert.deepEqual(JSON.parse(capturedBody), {});
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test('fetchDriveFileContentAuthenticated calls /api/workspace/drive-file with Firebase Bearer token and rejects unauthorized responses', async () => {
+test('fetchDriveFileContentAuthenticated calls /api/workspace/drive-file with Firebase Bearer token (without url param) and rejects unauthorized responses', async () => {
   const originalFetch = globalThis.fetch;
   let capturedUrl = '';
   let capturedAuth = '';
@@ -499,11 +502,12 @@ test('fetchDriveFileContentAuthenticated calls /api/workspace/drive-file with Fi
 
     const file = await fetchDriveFileContentAuthenticated(
       'firebase-id-token-xyz',
-      '1YBosHy12iVTHVPnGUgdF8dB69y75OGsx',
-      EXPECTED_OFFICIAL_URL
+      '1YBosHy12iVTHVPnGUgdF8dB69y75OGsx'
     );
-    assert.match(capturedUrl, /^\/api\/workspace\/drive-file\?/);
-    assert.match(capturedUrl, /fileId=1YBosHy12iVTHVPnGUgdF8dB69y75OGsx/);
+    assert.equal(
+      capturedUrl,
+      '/api/workspace/drive-file?fileId=1YBosHy12iVTHVPnGUgdF8dB69y75OGsx'
+    );
     assert.equal(capturedAuth, 'Bearer firebase-id-token-xyz');
     assert.equal(file.nome, 'Contrato Honorários.pdf');
     assert.equal(file.formato, 'base64');

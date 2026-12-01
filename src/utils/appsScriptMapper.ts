@@ -1007,11 +1007,7 @@ export function mapAppsScriptPayload(
       fullName,
       cpf: rawCpf || undefined,
       phone: rawPhone || '11999999999',
-      caseType:
-        String(c.acao ?? '').trim() ||
-        (rawCpf
-          ? `Direito de Família · CPF ${rawCpf}`
-          : 'Direito de Família'),
+      caseType: String(c.acao ?? '').trim() || 'Direito de Família',
       driveStage,
       rawDriveStage: driveMatch?.rawEtapa,
       driveFolderUrl,
