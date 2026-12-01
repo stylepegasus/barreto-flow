@@ -18,7 +18,9 @@ import {
   formatCurrencyBRL,
   formatCurrencyCompactBRL,
   formatDateBR,
+  getInstallmentDisplayAmount,
   groupInstallmentsByBillingDay,
+  isPartialInstallment,
 } from '../utils/honorariosLogic';
 
 interface CalendarViewProps {
@@ -315,9 +317,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             </p>
                           </div>
 
-                          <p className="font-semibold text-sm text-[#313131] tabular-nums whitespace-nowrap">
-                            {formatCurrencyBRL(item.amount)}
-                          </p>
+                          <div className="text-right shrink-0">
+                            <p className="font-semibold text-sm text-[#313131] tabular-nums whitespace-nowrap">
+                              {formatCurrencyBRL(getInstallmentDisplayAmount(item))}
+                            </p>
+                            {isPartialInstallment(item) && (
+                              <p className="text-[10px] font-medium text-[#8D6A14] tabular-nums whitespace-nowrap">
+                                parcial de {formatCurrencyBRL(item.amount)}
+                              </p>
+                            )}
+                          </div>
                         </div>
 
                         {isPaid ? (

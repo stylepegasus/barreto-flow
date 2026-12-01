@@ -529,20 +529,31 @@ function clampContextBudget(lines: string[], maxChars: number): string {
   return `${cleanCut.trimEnd()}${truncationFooter}`;
 }
 
+function isExcludedClientForAssistant(client: ClientCase): boolean {
+  if (client.isCanceled) return true;
+  const rawStageNorm = normalizeText(client.rawDriveStage ?? '');
+  return (
+    rawStageNorm.includes('encerrad') ||
+    rawStageNorm.includes('docs faltavam') ||
+    rawStageNorm.includes('fechados do escritorio')
+  );
+}
+
 export function buildPortfolioContextSummary(
   clients: ClientCase[],
   calendarEvents: AppsScriptCalendarEventRow[],
   todayISO: string,
   extras?: AssistantContextExtras
 ): string {
+  const activeClients = clients.filter((c) => !isExcludedClientForAssistant(c));
   const activeMonthKey = extras?.selectedMonthKey || todayISO.slice(0, 7);
-  const kpis = calculateDashboardKPIs(clients, todayISO, activeMonthKey, {
+  const kpis = calculateDashboardKPIs(activeClients, todayISO, activeMonthKey, {
     officialDashboard: extras?.officialDashboard,
     payments: extras?.payments,
   });
-  const attention = getAttentionTodayList(clients, todayISO);
+  const attention = getAttentionTodayList(activeClients, todayISO);
   const weekEnd = addDaysISO(todayISO, 7);
-  const allInstallments = flattenInstallments(clients, todayISO);
+  const allInstallments = flattenInstallments(activeClients, todayISO);
   const openInstallments = allInstallments.filter((i) => i.status !== 'Paga');
   const upcomingWeek = openInstallments
     .filter((i) => i.dueDate > todayISO && i.dueDate <= weekEnd)
@@ -550,8 +561,7 @@ export function buildPortfolioContextSummary(
 
   let portfolioContracted = 0;
   let portfolioPaid = 0;
-  for (const client of clients) {
-    if (client.isCanceled) continue;
+  for (const client of activeClients) {
     const totals = calculateClientTotals(client, todayISO);
     portfolioContracted += totals.totalContratado;
     portfolioPaid += totals.totalPago;
@@ -589,7 +599,7 @@ export function buildPortfolioContextSummary(
   }
 
   lines.push(
-    `Total de clientes na carteira: ${clients.length} | Parcelas em aberto: ${openInstallments.length} | Total contratado: ${formatCurrencyBRL(portfolioContracted)} | Total já recebido acumulado: ${formatCurrencyBRL(kpis.totalJaRecebido ?? portfolioPaid)}`
+    `Total de clientes na carteira: ${activeClients.length} | Parcelas em aberto: ${openInstallments.length} | Total contratado: ${formatCurrencyBRL(portfolioContracted)} | Total já recebido acumulado: ${formatCurrencyBRL(kpis.totalJaRecebido ?? portfolioPaid)}`
   );
   lines.push(
     `KPIs do mês em análise (${kpis.selectedMonthKey}): Total a Receber ${formatCurrencyBRL(kpis.totalAReceber)} (Parcelas datadas: ${formatCurrencyBRL(kpis.saldoParcelasDatadas ?? kpis.totalAReceber)} | Saldo sem data: ${formatCurrencyBRL(kpis.saldoSemData ?? 0)}${(kpis.creditoAVincular ?? 0) > 0 ? ` | Crédito a vincular: ${formatCurrencyBRL(kpis.creditoAVincular ?? 0)}` : ''}) | Recebido no mês ${formatCurrencyBRL(kpis.recebidoNoMes)} | Previsto no mês ${formatCurrencyBRL(kpis.previstoNoMes)} | Falta das parcelas do mês ${formatCurrencyBRL(kpis.faltaNoMes ?? 0)} | Ticket médio ${formatCurrencyBRL(kpis.ticketMedioCarteira)} | Taxa de adimplência ${kpis.taxaAdimplencia.toFixed(1)}% | Em atraso ${kpis.parcelasEmAtrasoCount} parcela(s) (${formatCurrencyBRL(kpis.parcelasEmAtrasoValor)}) | Vencimentos próximos 7 dias ${kpis.vencimentosSemanaCount} parcela(s) (${formatCurrencyBRL(kpis.vencimentosSemanaValor)})`
@@ -775,7 +785,7 @@ export function buildPortfolioContextSummary(
 
   lines.push('');
   lines.push('CLIENTES, PROCESSO, OBJETO, SITUAÇÃO E ARQUIVOS NO GOOGLE DRIVE:');
-  for (const c of clients) {
+  for (const c of activeClients) {
     const totals = calculateClientTotals(c, todayISO);
     const allFiles = c.driveFiles ?? [];
     const listedFiles = allFiles
@@ -890,15 +900,7 @@ export function findDocumentReferenceInQuery(
   let bestClientScore = 0;
 
   for (const client of clients) {
-    if (client.isCanceled) continue;
-    const rawStageNorm = normalizeText(client.rawDriveStage ?? '');
-    if (
-      rawStageNorm.includes('encerrad') ||
-      rawStageNorm.includes('docs faltavam') ||
-      rawStageNorm.includes('fechados do escritorio')
-    ) {
-      continue;
-    }
+    if (isExcludedClientForAssistant(client)) continue;
     if (!client.driveFiles || client.driveFiles.length === 0) continue;
     const normName = normalizeText(client.fullName);
     if (!normName) continue;

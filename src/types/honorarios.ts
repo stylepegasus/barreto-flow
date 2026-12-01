@@ -121,7 +121,7 @@ export interface ClientTotals {
   totalContratado: number;
   totalPago: number;
   saldoRestante: number;
-  situacao: 'Em dia' | 'Com atraso' | 'Quitado' | 'Aguardando êxito';
+  situacao: 'Em dia' | 'Com atraso' | 'Quitado' | 'Aguardando êxito' | 'Cancelado';
   paidCount: number;
   totalInstallmentsCount: number;
 }

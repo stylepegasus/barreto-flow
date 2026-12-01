@@ -19,6 +19,7 @@ import {
   WorkspaceArchitectureSnapshot,
 } from '../types/honorarios';
 import { formatArchitectureReport } from '../utils/sheetArchitecture';
+import { safeExternalHttpsUrl } from '../utils/honorariosLogic';
 
 interface SettingsViewProps {
   config: SyncConfig;
@@ -388,9 +389,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[#313131]/65">
                 Estrutura lida no Google Drive
               </h3>
-              {architectureSnapshot.drive.rootFolderUrl && (
+              {safeExternalHttpsUrl(architectureSnapshot.drive.rootFolderUrl) && (
                 <a
-                  href={architectureSnapshot.drive.rootFolderUrl}
+                  href={safeExternalHttpsUrl(architectureSnapshot.drive.rootFolderUrl)!}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8D6A14] hover:underline"
@@ -417,22 +418,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 {architectureSnapshot.drive.stageFolders.length > 0 && (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 pt-1">
-                    {architectureSnapshot.drive.stageFolders.map((sf) => (
-                      <a
-                        key={sf.folderName}
-                        href={sf.folderUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center justify-between rounded-md border border-[#313131]/12 bg-white px-3 py-2 hover:border-[#DCB14A]"
-                      >
-                        <span className="font-medium text-[#313131] truncate">
-                          {sf.folderName}
-                        </span>
-                        <span className="text-[#313131]/65 tabular-nums shrink-0 ml-2">
-                          {sf.clientCount} clientes
-                        </span>
-                      </a>
-                    ))}
+                    {architectureSnapshot.drive.stageFolders.map((sf) => {
+                      const safeStageUrl = safeExternalHttpsUrl(sf.folderUrl);
+                      if (!safeStageUrl) return null;
+                      return (
+                        <a
+                          key={sf.folderName}
+                          href={safeStageUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between rounded-md border border-[#313131]/12 bg-white px-3 py-2 hover:border-[#DCB14A]"
+                        >
+                          <span className="font-medium text-[#313131] truncate">
+                            {sf.folderName}
+                          </span>
+                          <span className="text-[#313131]/65 tabular-nums shrink-0 ml-2">
+                            {sf.clientCount} clientes
+                          </span>
+                        </a>
+                      );
+                    })}
                   </div>
                 )}
 

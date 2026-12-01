@@ -116,6 +116,24 @@ function getInstallmentReceivedCents(
   return inst.paidDate ? Math.max(0, toCents(inst.amount)) : 0;
 }
 
+export function isPartialInstallment(
+  inst: Pick<Installment, 'amount' | 'paidDate' | 'remainingAmount' | 'receivedAmount'>
+): boolean {
+  if (inst.paidDate) return false;
+  const amountCents = Math.max(0, toCents(inst.amount));
+  const remainingCents = getInstallmentRemainingCents(inst);
+  return remainingCents > 0 && remainingCents < amountCents;
+}
+
+export function getInstallmentDisplayAmount(
+  inst: Pick<Installment, 'amount' | 'paidDate' | 'remainingAmount' | 'receivedAmount'>
+): number {
+  if (isPartialInstallment(inst)) {
+    return fromCents(getInstallmentRemainingCents(inst));
+  }
+  return inst.amount;
+}
+
 function resolvePaymentMonthKey(pay: AppsScriptPaymentRow): string | undefined {
   if (pay.mesRecebido && /^\d{4}-\d{2}/.test(pay.mesRecebido)) {
     return pay.mesRecebido.slice(0, 7);
@@ -533,14 +551,16 @@ export function calculateClientTotals(
 
   const totalPago = fromCents(totalPagoCents);
   const totalContratado = fromCents(totalContratadoCents);
-  const saldoRestante = fromCents(saldoRestanteCents);
+  const saldoRestante = client.isCanceled ? 0 : fromCents(saldoRestanteCents);
 
-  const hasOverdue = client.installments.some(
+  const hasOverdue = !client.isCanceled && client.installments.some(
     (i) => computeInstallmentStatus(i, todayISO) === 'Atrasada'
   );
 
   let situacao: ClientTotals['situacao'] = 'Em dia';
-  if (client.modality === 'Êxito 30%' && client.installments.length === 0) {
+  if (client.isCanceled) {
+    situacao = 'Cancelado';
+  } else if (client.modality === 'Êxito 30%' && client.installments.length === 0) {
     situacao = 'Aguardando êxito';
   } else if (saldoRestante <= 0 && (client.installments.length > 0 || totalPago > 0)) {
     situacao = 'Quitado';
@@ -566,10 +586,15 @@ export function filterClients(
     search: string;
     stage: DriveStage | 'Todas';
     modality: PaymentModality | 'Todas';
+    includeCanceled?: boolean;
   }
 ): ClientCase[] {
   const query = filters.search.trim().toLowerCase();
+  const includeCanceled = filters.includeCanceled ?? false;
   return clients.filter((client) => {
+    if (!includeCanceled && client.isCanceled) {
+      return false;
+    }
     if (filters.stage !== 'Todas' && client.driveStage !== filters.stage) {
       return false;
     }
@@ -652,10 +677,84 @@ export function buildWhatsAppMessage(
   return `Olá, ${firstName}! Tudo bem? Aqui é da equipe da Barreto Advocacia Especializada. Passando para lembrar que a ${parcelaLabel} dos seus honorários, no valor de ${formattedAmount}, vence hoje (${formattedDate}). Qualquer dúvida ou se precisar da chave Pix para o pagamento, estamos à disposição.`;
 }
 
+const PLACEHOLDER_PHONE_DIGITS = new Set([
+  '11999999999',
+  '1199999999',
+  '11900000000',
+  '11111111111',
+  '00000000000',
+  '99999999999',
+  '12345678901',
+  '11987654321',
+]);
+
+export function normalizeBrazilianWhatsAppDigits(
+  phone: string | null | undefined
+): string | null {
+  const raw = String(phone ?? '').replace(/\D/g, '');
+  if (!raw) return null;
+
+  let local = raw;
+  if (local.startsWith('55') && (local.length === 12 || local.length === 13)) {
+    local = local.slice(2);
+  }
+  if (local.length !== 10 && local.length !== 11) {
+    return null;
+  }
+
+  const ddd = Number(local.slice(0, 2));
+  if (!Number.isFinite(ddd) || ddd < 11 || ddd > 99) {
+    return null;
+  }
+
+  const subscriber = local.slice(2);
+  if (local.length === 11 && !subscriber.startsWith('9')) {
+    return null;
+  }
+  if (
+    PLACEHOLDER_PHONE_DIGITS.has(local) ||
+    /^(\d)\1+$/.test(local) ||
+    /^(\d)\1+$/.test(subscriber) ||
+    /^9?(\d)\1{7,}$/.test(subscriber)
+  ) {
+    return null;
+  }
+
+  return `55${local}`;
+}
+
+export function isValidWhatsAppPhone(phone: string | null | undefined): boolean {
+  return normalizeBrazilianWhatsAppDigits(phone) !== null;
+}
+
 export function buildWhatsAppLink(phone: string, message: string): string {
-  const digits = phone.replace(/\D/g, '');
-  const normalized = digits.startsWith('55') ? digits : `55${digits}`;
-  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+  const normalized = normalizeBrazilianWhatsAppDigits(phone);
+  const trimmedMsg = String(message ?? '').trim();
+  if (!normalized || !trimmedMsg) {
+    return '';
+  }
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(trimmedMsg)}`;
+}
+
+export function safeExternalHttpsUrl(
+  rawUrl: string | null | undefined
+): string | null {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') {
+      return null;
+    }
+    if (!parsed.hostname) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
 }
 
 export function validateAppsScriptUrl(url: string): {

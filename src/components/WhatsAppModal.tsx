@@ -1,11 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, ExternalLink, MessageCircle, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
+  MessageCircle,
+  X,
+} from 'lucide-react';
 import { InstallmentWithStatus } from '../types/honorarios';
 import {
   buildWhatsAppLink,
   buildWhatsAppMessage,
   formatCurrencyBRL,
   formatDateBR,
+  getInstallmentDisplayAmount,
+  isPartialInstallment,
+  isValidWhatsAppPhone,
+  safeExternalHttpsUrl,
 } from '../utils/honorariosLogic';
 
 interface WhatsAppModalProps {
@@ -22,12 +33,13 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
 
   useEffect(() => {
     if (item) {
+      const effectiveAmount = getInstallmentDisplayAmount(item);
       setMessage(
         buildWhatsAppMessage(
           item.clientName,
           item.installmentNumber,
           item.totalInstallments,
-          item.amount,
+          effectiveAmount,
           item.dueDate,
           item.status === 'Atrasada'
         )
@@ -38,9 +50,17 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
 
   if (!item) return null;
 
-  const waUrl = buildWhatsAppLink(item.clientPhone, message);
+  const isPartial = isPartialInstallment(item);
+  const effectiveAmount = getInstallmentDisplayAmount(item);
+  const hasValidPhone = isValidWhatsAppPhone(item.clientPhone);
+  const hasMessage = message.trim().length > 0;
+  const waUrl =
+    hasValidPhone && hasMessage
+      ? safeExternalHttpsUrl(buildWhatsAppLink(item.clientPhone, message))
+      : null;
 
   const handleCopy = async () => {
+    if (!hasMessage) return;
     try {
       await navigator.clipboard.writeText(message);
       setCopied(true);
@@ -68,8 +88,9 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
             </h3>
             <p className="mt-1 text-xs text-[#313131]/65 tabular-nums">
               {item.clientName} · Parcela {item.installmentNumber}/
-              {item.totalInstallments} · {formatCurrencyBRL(item.amount)} · Venc.{' '}
-              {formatDateBR(item.dueDate)}
+              {item.totalInstallments} · {formatCurrencyBRL(effectiveAmount)}
+              {isPartial ? ` (saldo parcial de ${formatCurrencyBRL(item.amount)})` : ''}{' '}
+              · Venc. {formatDateBR(item.dueDate)}
             </p>
           </div>
           <button
@@ -81,6 +102,21 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {!hasValidPhone && (
+          <div
+            role="alert"
+            data-testid="whatsapp-invalid-phone-alert"
+            className="mt-4 flex items-start gap-2 rounded-lg border border-amber-700/30 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+            <p className="leading-relaxed">
+              Telefone/WhatsApp não cadastrado ou inválido para esta cliente.
+              Atualize o número com DDD na planilha oficial antes de abrir no
+              WhatsApp, ou copie a mensagem abaixo para envio manual.
+            </p>
+          </div>
+        )}
 
         <div className="mt-4">
           <label
@@ -102,7 +138,8 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-2 rounded-lg border border-[#313131]/20 bg-white px-4 py-2 text-sm font-medium text-[#313131] hover:bg-[#313131]/5 whitespace-nowrap shrink-0"
+            disabled={!hasMessage}
+            className="inline-flex items-center gap-2 rounded-lg border border-[#313131]/20 bg-white px-4 py-2 text-sm font-medium text-[#313131] hover:bg-[#313131]/5 disabled:opacity-45 whitespace-nowrap shrink-0"
           >
             {copied ? (
               <>
@@ -125,16 +162,32 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
             >
               Fechar
             </button>
-            <a
-              href={waUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-lg bg-[#313131] px-4 py-2 text-sm font-medium text-[#FFFFFF] hover:bg-[#313131]/90 whitespace-nowrap shrink-0"
-            >
-              <MessageCircle className="h-4 w-4 text-[#FFD559]" />
-              Abrir no WhatsApp
-              <ExternalLink className="h-3.5 w-3.5 opacity-75" />
-            </a>
+            {waUrl ? (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#313131] px-4 py-2 text-sm font-medium text-[#FFFFFF] hover:bg-[#313131]/90 whitespace-nowrap shrink-0"
+              >
+                <MessageCircle className="h-4 w-4 text-[#FFD559]" />
+                Abrir no WhatsApp
+                <ExternalLink className="h-3.5 w-3.5 opacity-75" />
+              </a>
+            ) : (
+              <button
+                type="button"
+                disabled
+                title={
+                  !hasValidPhone
+                    ? 'Cadastre um WhatsApp válido com DDD para habilitar o envio'
+                    : 'Digite uma mensagem antes de enviar'
+                }
+                className="inline-flex items-center gap-2 rounded-lg bg-[#313131]/40 px-4 py-2 text-sm font-medium text-[#FFFFFF] cursor-not-allowed whitespace-nowrap shrink-0"
+              >
+                <MessageCircle className="h-4 w-4 text-[#FFD559]/70" />
+                Abrir no WhatsApp
+              </button>
+            )}
           </div>
         </div>
       </div>

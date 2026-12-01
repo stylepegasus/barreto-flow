@@ -21,6 +21,7 @@ import {
 } from '../types/honorarios';
 import { formatZapSignDateBR } from '../utils/zapsignLogic';
 import { resolveStage } from '../utils/sheetArchitecture';
+import { safeExternalHttpsUrl } from '../utils/honorariosLogic';
 
 export interface ZapSignPrefilledClientDraft {
   fullName: string;
@@ -145,7 +146,7 @@ export const ZapSignRegistrationModal: React.FC<
     onCreateClientFromZapSign({
       fullName: cleanedName,
       cpf: cpf.trim() || undefined,
-      phone: phone.trim() || '11999999999',
+      phone: phone.trim(),
       caseType: caseType.trim() || 'Direito de Família',
       driveStage,
       driveFolderUrl:
@@ -206,9 +207,9 @@ export const ZapSignRegistrationModal: React.FC<
         {/* Multi-source Diagnosis Strip */}
         <div className="border-b border-[#313131]/10 bg-white px-5 py-3 space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            {item.driveFolder ? (
+            {item.driveFolder && safeExternalHttpsUrl(item.driveFolder.urlPasta) ? (
               <a
-                href={item.driveFolder.urlPasta}
+                href={safeExternalHttpsUrl(item.driveFolder.urlPasta)!}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 rounded border border-[#DCB14A]/70 bg-[#F6F3EC] px-2 py-0.5 font-medium text-[#313131] hover:border-[#8D6A14]"
@@ -234,9 +235,9 @@ export const ZapSignRegistrationModal: React.FC<
               Não encontrado na planilha
             </span>
 
-            {item.doc.signedFileUrl && (
+            {safeExternalHttpsUrl(item.doc.signedFileUrl) && (
               <a
-                href={item.doc.signedFileUrl}
+                href={safeExternalHttpsUrl(item.doc.signedFileUrl)!}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="ml-auto inline-flex items-center gap-1 font-semibold text-[#8D6A14] hover:underline"

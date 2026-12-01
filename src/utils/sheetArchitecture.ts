@@ -907,7 +907,7 @@ export function parseSheetTabToClients(
         existing = {
           id: `gs-${sheetRowNumber}`,
           fullName: rawName,
-          phone: rawPhone || '11999999999',
+          phone: rawPhone,
           caseType: rawCase || 'Direito de Família',
           driveStage: stage,
           driveFolderUrl: driveUrl,

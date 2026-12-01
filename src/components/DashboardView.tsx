@@ -39,6 +39,9 @@ import {
   formatDateBR,
   getAttentionTodayList,
   getAvailableMonthOptions,
+  getInstallmentDisplayAmount,
+  isPartialInstallment,
+  safeExternalHttpsUrl,
 } from '../utils/honorariosLogic';
 import {
   extractPrimarySignerName,
@@ -396,9 +399,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         Documento: {item.doc.name}
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        {item.driveFolder ? (
+                        {item.driveFolder &&
+                        safeExternalHttpsUrl(item.driveFolder.urlPasta) ? (
                           <a
-                            href={item.driveFolder.urlPasta}
+                            href={safeExternalHttpsUrl(item.driveFolder.urlPasta)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 rounded border border-[#DCB14A]/70 bg-white px-2 py-0.5 text-[10px] font-medium text-[#313131] hover:border-[#8D6A14]"
@@ -434,9 +438,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           Pré-preencher cadastro
                         </button>
                       )}
-                      {item.doc.signedFileUrl && (
+                      {safeExternalHttpsUrl(item.doc.signedFileUrl) && (
                         <a
-                          href={item.doc.signedFileUrl}
+                          href={safeExternalHttpsUrl(item.doc.signedFileUrl)!}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 rounded-md border border-[#313131]/20 bg-white px-2.5 py-1 text-[11px] font-medium text-[#8D6A14] hover:border-[#DCB14A] whitespace-nowrap"
@@ -935,8 +939,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {item.totalInstallments} · Vencimento{' '}
                         {formatDateBR(item.dueDate)} ·{' '}
                         <strong className="font-semibold text-[#313131]">
-                          {formatCurrencyBRL(item.amount)}
+                          {formatCurrencyBRL(getInstallmentDisplayAmount(item))}
                         </strong>
+                        {isPartialInstallment(item) && (
+                          <span className="ml-1 text-[11px] text-[#8D6A14]">
+                            (saldo parcial de {formatCurrencyBRL(item.amount)})
+                          </span>
+                        )}
                       </p>
                     </div>
 

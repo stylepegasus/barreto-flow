@@ -1,12 +1,14 @@
-import {
+import type {
+  AppsScriptPaymentRow,
   ClientCase,
   PortfolioBaseline,
   ProjectionChartPoint,
   SimulatorInputs,
   SimulatorOutputs,
   SimulatorPresetId,
-} from '../types/honorarios';
-import { flattenInstallments } from './honorariosLogic';
+} from '../types/honorarios.ts';
+import { flattenInstallments } from './honorariosLogic.ts';
+import { fromCents, toCents } from './sheetArchitecture.ts';
 
 const MONTH_ABBR_PT = [
   'Jan',
@@ -47,13 +49,14 @@ export function computePortfolioBaseline(
   clients: ClientCase[],
   todayISO: string
 ): PortfolioBaseline {
-  const fixedClients = clients.filter(
+  const activeClients = clients.filter((c) => !c.isCanceled);
+  const fixedClients = activeClients.filter(
     (c) => c.modality !== 'Êxito 30%' && c.contractedTotal > 0
   );
   const ticketSource =
     fixedClients.length > 0
       ? fixedClients
-      : clients.filter((c) => c.contractedTotal > 0);
+      : activeClients.filter((c) => c.contractedTotal > 0);
 
   const averageTicket =
     ticketSource.length > 0
@@ -81,7 +84,7 @@ export function computePortfolioBaseline(
         )
       : 10;
 
-  const allInstallments = flattenInstallments(clients, todayISO);
+  const allInstallments = flattenInstallments(activeClients, todayISO);
   const dueUpToToday = allInstallments.filter((i) => i.dueDate <= todayISO);
   const overdueCount = dueUpToToday.filter((i) => i.status === 'Atrasada').length;
 
@@ -177,33 +180,93 @@ export function calculateSimulatorOutputs(
   };
 }
 
+function resolveProjectionPaymentMonthKey(
+  pay: AppsScriptPaymentRow
+): string | undefined {
+  if (pay.mesRecebido && /^\d{4}-\d{2}/.test(pay.mesRecebido)) {
+    return pay.mesRecebido.slice(0, 7);
+  }
+  if (pay.dataPagamento && /^\d{4}-\d{2}/.test(pay.dataPagamento)) {
+    return pay.dataPagamento.slice(0, 7);
+  }
+  return undefined;
+}
+
+function resolveProjectionPaymentCents(pay: AppsScriptPaymentRow): number {
+  const rawVal =
+    pay.valorAtivo !== undefined && pay.valorAtivo !== ''
+      ? Number(pay.valorAtivo)
+      : Number(pay.valor ?? 0);
+  if (!Number.isFinite(rawVal) || rawVal <= 0) return 0;
+  return toCents(rawVal);
+}
+
 export function buildProjectionsChartData(
   clients: ClientCase[],
   goalsByMonth: Record<string, number>,
   inputs: SimulatorInputs,
   outputs: SimulatorOutputs,
   currentMonthKey: string,
-  defaultGoal: number = DEFAULT_MONTHLY_GOAL
+  defaultGoal: number = DEFAULT_MONTHLY_GOAL,
+  payments?: AppsScriptPaymentRow[]
 ): ProjectionChartPoint[] {
   const months = getMonthSequence(currentMonthKey, 3, 6);
   const parcelas = Math.max(1, Math.round(inputs.averageInstallments || 1));
   const defaultMultiplier =
     1 - Math.min(100, Math.max(0, inputs.estimatedDefaultPct)) / 100;
 
-  return months.map(({ monthKey, label, offset }) => {
-    let previsto = 0;
-    let recebido = 0;
+  const activeClients = clients.filter((c) => !c.isCanceled);
 
-    for (const client of clients) {
+  const ledgerByMonthCents = new Map<string, number>();
+  let hasPaymentsLedger = false;
+  if (payments && payments.length > 0) {
+    for (const pay of payments) {
+      if (String(pay.statusRegistro ?? '').toUpperCase() === 'PENDENTE') {
+        continue;
+      }
+      const payCents = resolveProjectionPaymentCents(pay);
+      if (payCents <= 0) continue;
+      hasPaymentsLedger = true;
+      const mKey = resolveProjectionPaymentMonthKey(pay);
+      if (mKey) {
+        ledgerByMonthCents.set(
+          mKey,
+          (ledgerByMonthCents.get(mKey) ?? 0) + payCents
+        );
+      }
+    }
+  }
+
+  return months.map(({ monthKey, label, offset }) => {
+    let previstoCents = 0;
+    let recebidoCents = 0;
+
+    for (const client of activeClients) {
       for (const inst of client.installments) {
         if (inst.dueDate.startsWith(monthKey)) {
-          previsto += inst.amount;
+          previstoCents += Math.max(0, toCents(inst.amount));
         }
-        if (inst.paidDate && inst.paidDate.startsWith(monthKey)) {
-          recebido += inst.amount;
+        if (!hasPaymentsLedger) {
+          const recCents =
+            inst.receivedAmount !== undefined && Number.isFinite(inst.receivedAmount)
+              ? Math.max(0, toCents(inst.receivedAmount))
+              : inst.paidDate
+                ? Math.max(0, toCents(inst.amount))
+                : 0;
+          const payDate = inst.paidDate ?? inst.lastPaymentDate;
+          if (recCents > 0 && payDate && payDate.startsWith(monthKey)) {
+            recebidoCents += recCents;
+          }
         }
       }
     }
+
+    if (hasPaymentsLedger) {
+      recebidoCents = ledgerByMonthCents.get(monthKey) ?? 0;
+    }
+
+    const previsto = fromCents(previstoCents);
+    const recebido = fromCents(recebidoCents);
 
     const meta =
       typeof goalsByMonth[monthKey] === 'number' &&

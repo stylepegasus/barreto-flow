@@ -1006,7 +1006,7 @@ export function mapAppsScriptPayload(
       id,
       fullName,
       cpf: rawCpf || undefined,
-      phone: rawPhone || '11999999999',
+      phone: rawPhone,
       caseType: String(c.acao ?? '').trim() || 'Direito de Família',
       driveStage,
       rawDriveStage: driveMatch?.rawEtapa,

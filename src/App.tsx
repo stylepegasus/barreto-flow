@@ -30,10 +30,16 @@ import {
 import {
   formatCurrencyBRL,
   formatDateBR,
+  getInstallmentDisplayAmount,
   getTodayISO,
+  isPartialInstallment,
   markInstallmentPaid,
   rescheduleInstallment,
 } from './utils/honorariosLogic';
+import {
+  clearBarretoBrowserStorage,
+  toSafeUiErrorMessage,
+} from './utils/uiSafety';
 import {
   buildProjectionsChartData,
   calculateSimulatorOutputs,
@@ -194,6 +200,7 @@ export default function App() {
   const [authStatus, setAuthStatus] = useState<
     'checking' | 'unauthenticated' | 'unauthorized' | 'authorized'
   >('checking');
+  const [serverReadOnlyMode, setServerReadOnlyMode] = useState<boolean>(true);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [rejectedEmail, setRejectedEmail] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -349,22 +356,25 @@ export default function App() {
   });
 
   useEffect(() => {
+    if (authStatus !== 'authorized') return;
     try {
       localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(config));
     } catch {
       // ignore storage errors
     }
-  }, [config]);
+  }, [authStatus, config]);
 
   useEffect(() => {
+    if (authStatus !== 'authorized') return;
     try {
       localStorage.setItem(STORAGE_GOALS_KEY, JSON.stringify(goalsByMonth));
     } catch {
       // ignore storage errors
     }
-  }, [goalsByMonth]);
+  }, [authStatus, goalsByMonth]);
 
   useEffect(() => {
+    if (authStatus !== 'authorized') return;
     try {
       localStorage.setItem(
         STORAGE_SIMULATOR_KEY,
@@ -373,9 +383,10 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-  }, [activePreset, simulatorInputs]);
+  }, [authStatus, activePreset, simulatorInputs]);
 
   useEffect(() => {
+    if (authStatus !== 'authorized') return;
     try {
       localStorage.setItem(
         STORAGE_ZAPSIGN_LINKS_KEY,
@@ -384,9 +395,10 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-  }, [manualZapSignLinks]);
+  }, [authStatus, manualZapSignLinks]);
 
   useEffect(() => {
+    if (authStatus !== 'authorized') return;
     if (config.sourceMode === 'demo') {
       try {
         localStorage.setItem(STORAGE_DEMO_CLIENTS_KEY, JSON.stringify(clients));
@@ -394,7 +406,7 @@ export default function App() {
         // ignore storage errors
       }
     }
-  }, [clients, config.sourceMode]);
+  }, [authStatus, clients, config.sourceMode]);
 
   const fetchZapSignSigned = useCallback(
     async (forceRefresh = false) => {
@@ -433,10 +445,7 @@ export default function App() {
       setZapSignState((prev) => ({
         ...prev,
         loading: false,
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Falha ao consultar o ZapSign.',
+        error: toSafeUiErrorMessage(err, 'Falha ao consultar o ZapSign.'),
       }));
     }
   }, [authStatus]);
@@ -449,7 +458,14 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = subscribeAppAuth({
-      onAuthorized: (user, workspaceToken) => {
+      onAuthorized: (user, workspaceToken, meta) => {
+        const enforcedReadOnly = meta?.serverReadOnlyMode ?? true;
+        setServerReadOnlyMode(enforcedReadOnly);
+        if (enforcedReadOnly) {
+          setConfig((prev) =>
+            prev.readOnlyMode ? prev : { ...prev, readOnlyMode: true }
+          );
+        }
         setAuthStatus('authorized');
         setRejectedEmail(null);
         setAuthError(null);
@@ -605,12 +621,13 @@ export default function App() {
         type: 'success',
         text: `Leitura concluída: ${sheetResult.clients.length} clientes e ${parsedInstallmentsCount} parcelas carregadas da aba "${sheetResult.activeTabTitle}".`,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       setSyncMessage({
         type: 'error',
-        text:
-          err?.message ??
-          'Erro ao ler os dados no Google Sheets e Google Drive.',
+        text: toSafeUiErrorMessage(
+          err,
+          'Erro ao ler os dados no Google Sheets e Google Drive.'
+        ),
       });
     } finally {
       setIsSyncing(false);
@@ -673,6 +690,13 @@ export default function App() {
   };
 
   const handleToggleReadOnlyMode = (readOnly: boolean) => {
+    if (serverReadOnlyMode && !readOnly) {
+      setConfig((prev) => ({ ...prev, readOnlyMode: true }));
+      showToast(
+        'Modo Somente Leitura travado pelo servidor para proteger a planilha oficial.'
+      );
+      return;
+    }
     setConfig((prev) => ({ ...prev, readOnlyMode: readOnly }));
     showToast(
       readOnly
@@ -689,12 +713,13 @@ export default function App() {
       setGoogleUserEmail(user.email ?? user.displayName ?? 'Conta Google');
       setGoogleConnected(true);
       await handleSyncGoogleWorkspace(undefined, accessToken);
-    } catch (err: any) {
+    } catch (err: unknown) {
       setSyncMessage({
         type: 'error',
-        text:
-          err?.message ??
-          'Não foi possível concluir o login com o Google.',
+        text: toSafeUiErrorMessage(
+          err,
+          'Não foi possível concluir o login com o Google.'
+        ),
       });
     } finally {
       setIsSyncing(false);
@@ -719,6 +744,12 @@ export default function App() {
         setGoogleConnected(false);
         return;
       }
+      setServerReadOnlyMode(res.serverReadOnlyMode);
+      if (res.serverReadOnlyMode) {
+        setConfig((prev) =>
+          prev.readOnlyMode ? prev : { ...prev, readOnlyMode: true }
+        );
+      }
       setAuthStatus('authorized');
       setRejectedEmail(null);
       setAuthError(null);
@@ -727,36 +758,41 @@ export default function App() {
       );
       setGoogleConnected(Boolean(res.accessToken));
     } catch (err: unknown) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code)
-          : '';
-      if (
-        code === 'auth/popup-closed-by-user' ||
-        code === 'auth/cancelled-popup-request'
-      ) {
-        setAuthError('Login cancelado antes da conclusão.');
-      } else {
-        setAuthError(
-          err instanceof Error
-            ? err.message
-            : 'Não foi possível concluir o login com o Google.'
-        );
-      }
+      setAuthError(
+        toSafeUiErrorMessage(
+          err,
+          'Não foi possível concluir o login com o Google.'
+        )
+      );
     } finally {
       setIsSigningIn(false);
     }
   };
 
   const handleGoogleSignOut = async () => {
-    await signOutGoogleWorkspace();
     setAuthStatus('unauthenticated');
+    await signOutGoogleWorkspace();
+    invalidateAppsScriptSyncCache();
+    clearBarretoBrowserStorage();
     setRejectedEmail(null);
     setAuthError(null);
     setGoogleUserEmail(null);
     setGoogleConnected(false);
     setChatOpen(false);
     setChatMessages([]);
+    setPendingDocumentRequest(null);
+    setZapSignPrefillItem(null);
+    setWhatsAppItem(null);
+    setRescheduleItem(null);
+    setPendingConfirm(null);
+    setManualZapSignLinks({});
+    setGoalsByMonth({});
+    setClientsSessionContext({
+      search: '',
+      stage: 'Todas',
+      modality: 'Todas',
+      focusedClientName: null,
+    });
     setMobileMenuOpen(false);
     setZapSignState({
       configured: false,
@@ -770,7 +806,6 @@ export default function App() {
     isSyncingRef.current = false;
     isRevalidatingRef.current = false;
     lastBackgroundRevalidateAtRef.current = 0;
-    invalidateAppsScriptSyncCache();
     setIsAutoSyncing(false);
     setAutoSyncError(null);
     setDriveEtapas([]);
@@ -787,11 +822,19 @@ export default function App() {
     setArchitectureSnapshot(null);
     setCachedTabRowsByTitle({});
     setCachedDriveSummary(null);
-    setConfig((prev) => ({ ...prev, sourceMode: 'demo', lastSyncedAt: null }));
+    setConfig({
+      appsScriptUrl: '',
+      spreadsheetId: '',
+      spreadsheetName: 'Barreto — Honorários (Ads Família)',
+      driveRootFolderName: 'Clientes Tráfego Pago',
+      lastSyncedAt: null,
+      sourceMode: 'demo',
+      readOnlyMode: true,
+    });
     setClients(createDemoClients(todayISO));
     setSyncMessage({
       type: 'success',
-      text: 'Sessão encerrada.',
+      text: 'Sessão encerrada e dados locais limpos com segurança.',
     });
   };
 
@@ -917,10 +960,10 @@ export default function App() {
         isRevalidatingRef.current = false;
         setIsRevalidatingSWR(false);
         if (!isBackground) {
-          const errorText =
-            err instanceof Error && err.message
-              ? err.message
-              : 'Não foi possível sincronizar a planilha oficial no servidor.';
+          const errorText = toSafeUiErrorMessage(
+            err,
+            'Não foi possível sincronizar a planilha oficial no servidor.'
+          );
           setAutoSyncError(errorText);
           setSyncMessage({
             type: 'error',
@@ -1219,9 +1262,10 @@ export default function App() {
       }
     } catch (err: unknown) {
       showToast(
-        err instanceof Error && err.message
-          ? err.message
-          : 'Não foi possível concluir a atualização nos serviços Google.'
+        toSafeUiErrorMessage(
+          err,
+          'Não foi possível concluir a atualização nos serviços Google.'
+        )
       );
     } finally {
       setIsSavingAction(false);
@@ -1242,7 +1286,8 @@ export default function App() {
         simulatorInputs,
         simulatorOutputs,
         currentMonthKey,
-        DEFAULT_MONTHLY_GOAL
+        DEFAULT_MONTHLY_GOAL,
+        paymentsLedger
       ),
     [
       clients,
@@ -1250,6 +1295,7 @@ export default function App() {
       simulatorInputs,
       simulatorOutputs,
       currentMonthKey,
+      paymentsLedger,
     ]
   );
 
@@ -1931,7 +1977,7 @@ export default function App() {
             ? [
                 `Cliente: ${pendingConfirm.item.clientName}`,
                 `Parcela: ${pendingConfirm.item.installmentNumber}/${pendingConfirm.item.totalInstallments}`,
-                `Valor: ${formatCurrencyBRL(pendingConfirm.item.amount)}`,
+                `Valor: ${formatCurrencyBRL(getInstallmentDisplayAmount(pendingConfirm.item))}${isPartialInstallment(pendingConfirm.item) ? ` (saldo parcial de ${formatCurrencyBRL(pendingConfirm.item.amount)})` : ''}`,
                 pendingConfirm.type === 'pay'
                   ? `Data de quitação: ${formatDateBR(todayISO)}`
                   : `Nova data de vencimento: ${formatDateBR(pendingConfirm.newDueDateISO ?? pendingConfirm.item.dueDate)} (13h30 às 14h30)`,

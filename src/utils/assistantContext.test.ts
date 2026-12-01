@@ -514,4 +514,14 @@ test('Phase 1 hardening: prompt injection framing, PII minimization, secret URL 
     findDocumentReferenceInQuery('Leia o protocolo da Beatriz Encerrada', closedClients),
     null
   );
+
+  // Canceled and ZZ - Encerrados clients are also excluded from Dona portfolio totals and listing
+  const excludedSummary = buildPortfolioContextSummary(
+    [...sampleClients, ...closedClients],
+    [],
+    '2026-11-16'
+  );
+  assert.match(excludedSummary, /Total de clientes na carteira: 2 \|/);
+  assert.doesNotMatch(excludedSummary, /Helena Desistente/);
+  assert.doesNotMatch(excludedSummary, /Beatriz Encerrada/);
 });

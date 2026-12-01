@@ -126,6 +126,7 @@ test('mapAppsScriptPayload maps clientes, parcelas, driveEtapas, and eventosAgen
   const mariana = result.clients.find((c) => c.id === 'C001');
   assert.ok(mariana);
   assert.equal(mariana.cpf, '123.456.789-00');
+  assert.equal(mariana.phone, '');
   assert.equal(mariana.caseType, 'Direito de Família');
   assert.doesNotMatch(mariana.caseType, /123\.456\.789-00|CPF/i);
   assert.equal(mariana.driveStage, '02- Etapa Carlos');

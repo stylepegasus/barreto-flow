@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildWhatsAppLink,
   calculateClientTotals,
   calculateDashboardKPIs,
   calculateMonthlyChartData,
@@ -8,9 +9,13 @@ import {
   filterClients,
   getAttentionTodayList,
   getAvailableMonthOptions,
+  getInstallmentDisplayAmount,
   groupInstallmentsByBillingDay,
+  isPartialInstallment,
+  isValidWhatsAppPhone,
   markInstallmentPaid,
   rescheduleInstallment,
+  safeExternalHttpsUrl,
   validateAppsScriptUrl,
 } from './honorariosLogic';
 import { createDemoClients } from '../data/demoData';
@@ -278,4 +283,75 @@ test('calculateDashboardKPIs uses exact cent arithmetic with undated balances, p
   assert.equal(novBar?.recebido, 6906.67);
   const octBar = chart.find((p) => p.monthKey === '2026-10');
   assert.equal(octBar?.recebido, 13473.32);
+});
+
+test('Phase 2: canceled client status, filterClients active default, partial installment display, WhatsApp validation, and safeExternalHttpsUrl', () => {
+  const activeClient = createDemoClients(TODAY)[0];
+  const canceledClient = {
+    ...activeClient,
+    id: 'cli-cancelado-1',
+    fullName: 'Juliana Cancelada',
+    isCanceled: true,
+  };
+
+  // Explicit Cancelado status with zero remaining balance
+  const canceledTotals = calculateClientTotals(canceledClient, TODAY);
+  assert.equal(canceledTotals.situacao, 'Cancelado');
+  assert.equal(canceledTotals.saldoRestante, 0);
+
+  // filterClients hides canceled by default, shows when includeCanceled: true
+  const defaultList = filterClients([activeClient, canceledClient], {
+    search: '',
+    stage: 'Todas',
+    modality: 'Todas',
+  });
+  assert.equal(defaultList.length, 1);
+  assert.equal(defaultList[0].id, activeClient.id);
+
+  const withCanceledList = filterClients([activeClient, canceledClient], {
+    search: '',
+    stage: 'Todas',
+    modality: 'Todas',
+    includeCanceled: true,
+  });
+  assert.equal(withCanceledList.length, 2);
+
+  // Partial installment display returns remainingAmount
+  const partialInst = {
+    amount: 666.68,
+    receivedAmount: 666.67,
+    remainingAmount: 0.01,
+  };
+  assert.equal(isPartialInstallment(partialInst), true);
+  assert.equal(getInstallmentDisplayAmount(partialInst), 0.01);
+  assert.equal(
+    isPartialInstallment({ amount: 500, paidDate: '2026-11-10', remainingAmount: 0 }),
+    false
+  );
+
+  // WhatsApp validation rejects placeholder 11999999999, empty, short, repeated digits
+  assert.equal(isValidWhatsAppPhone(''), false);
+  assert.equal(isValidWhatsAppPhone('11999999999'), false);
+  assert.equal(isValidWhatsAppPhone('+55 11 99999-9999'), false);
+  assert.equal(isValidWhatsAppPhone('00000000000'), false);
+  assert.equal(isValidWhatsAppPhone('12345'), false);
+  assert.equal(buildWhatsAppLink('11999999999', 'Olá'), '');
+  assert.equal(buildWhatsAppLink('61991234567', '   '), '');
+
+  assert.equal(isValidWhatsAppPhone('(61) 99123-4567'), true);
+  assert.equal(isValidWhatsAppPhone('5561991234567'), true);
+  assert.match(
+    buildWhatsAppLink('(61) 99123-4567', 'Lembrete parcela'),
+    /^https:\/\/wa\.me\/5561991234567\?text=/
+  );
+
+  // safeExternalHttpsUrl allows strictly https: and rejects javascript:/data:/http:
+  assert.equal(
+    safeExternalHttpsUrl('https://drive.google.com/file/d/abc/view'),
+    'https://drive.google.com/file/d/abc/view'
+  );
+  assert.equal(safeExternalHttpsUrl('javascript:alert(1)'), null);
+  assert.equal(safeExternalHttpsUrl('data:text/html,<script>alert(1)</script>'), null);
+  assert.equal(safeExternalHttpsUrl('http://drive.google.com/file/d/abc'), null);
+  assert.equal(safeExternalHttpsUrl(''), null);
 });

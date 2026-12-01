@@ -7,6 +7,13 @@ import { GoogleGenAI } from '@google/genai';
 import type { Content, Part } from '@google/genai';
 import { verifyFirebaseIdTokenAndAllowlist } from './src/utils/serverAuth.ts';
 import {
+  InMemoryRateLimiter,
+  buildSecurityHeaders,
+  extractClientIp,
+  isRequestBlockedByServerReadOnly,
+  isServerReadOnlyMode,
+} from './src/utils/serverSecurity.ts';
+import {
   ALLOWED_ASSISTANT_DOCUMENT_MIMES,
   MAX_DOCUMENT_BASE64_CHARS,
   MAX_DOCUMENT_TEXT_CHARS,
@@ -522,20 +529,126 @@ function loadFirebaseProjectId(): string {
 }
 
 const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
+const rateLimiter = new InMemoryRateLimiter(5_000);
+
+const RATE_LIMIT_API_IP_MAX = 120;
+const RATE_LIMIT_API_IP_WINDOW_MS = 60_000;
+const RATE_LIMIT_AUTH_FAIL_MAX = 15;
+const RATE_LIMIT_AUTH_FAIL_WINDOW_MS = 5 * 60_000;
+const RATE_LIMIT_CHAT_MAX = 20;
+const RATE_LIMIT_CHAT_WINDOW_MS = 5 * 60_000;
+const RATE_LIMIT_DRIVE_FILE_MAX = 25;
+const RATE_LIMIT_DRIVE_FILE_WINDOW_MS = 5 * 60_000;
+const RATE_LIMIT_FORCE_REFRESH_MAX = 6;
+const RATE_LIMIT_FORCE_REFRESH_WINDOW_MS = 60_000;
+const RATE_LIMIT_CACHE_INVALIDATE_MAX = 10;
+const RATE_LIMIT_CACHE_INVALIDATE_WINDOW_MS = 60_000;
+
+function getRequestClientIp(req: express.Request): string {
+  return extractClientIp(
+    req.headers as Record<string, unknown>,
+    req.ip || req.socket.remoteAddress
+  );
+}
+
+function sendRateLimitExceeded(
+  res: express.Response,
+  retryAfterSeconds: number,
+  limit: number,
+  message: string
+): void {
+  res.setHeader('Retry-After', String(retryAfterSeconds));
+  res.setHeader('X-RateLimit-Limit', String(limit));
+  res.setHeader('X-RateLimit-Remaining', '0');
+  res.status(429).json({ error: message });
+}
+
+function enforceScopedRateLimit(
+  req: express.Request,
+  res: express.Response,
+  scope: string,
+  maxRequests: number,
+  windowMs: number,
+  message: string
+): boolean {
+  const ip = getRequestClientIp(req);
+  const ipCheck = rateLimiter.consume(
+    `${scope}:ip:${ip}`,
+    maxRequests,
+    windowMs
+  );
+  if (!ipCheck.allowed) {
+    sendRateLimitExceeded(res, ipCheck.retryAfterSeconds, ipCheck.limit, message);
+    return false;
+  }
+
+  const email =
+    typeof res.locals.authorizedEmail === 'string'
+      ? res.locals.authorizedEmail
+      : '';
+  if (email) {
+    const userCheck = rateLimiter.consume(
+      `${scope}:user:${email}`,
+      maxRequests,
+      windowMs
+    );
+    if (!userCheck.allowed) {
+      sendRateLimitExceeded(
+        res,
+        userCheck.retryAfterSeconds,
+        userCheck.limit,
+        message
+      );
+      return false;
+    }
+    res.setHeader('X-RateLimit-Limit', String(userCheck.limit));
+    res.setHeader('X-RateLimit-Remaining', String(userCheck.remaining));
+  } else {
+    res.setHeader('X-RateLimit-Limit', String(ipCheck.limit));
+    res.setHeader('X-RateLimit-Remaining', String(ipCheck.remaining));
+  }
+
+  return true;
+}
 
 async function requireAuthorizedUser(
   req: express.Request,
   res: express.Response,
   next: express.NextFunction
 ) {
+  const ip = getRequestClientIp(req);
+  const authFailKey = `authfail:ip:${ip}`;
+  const failStatus = rateLimiter.peek(
+    authFailKey,
+    RATE_LIMIT_AUTH_FAIL_MAX,
+    RATE_LIMIT_AUTH_FAIL_WINDOW_MS
+  );
+  if (!failStatus.allowed) {
+    sendRateLimitExceeded(
+      res,
+      failStatus.retryAfterSeconds,
+      failStatus.limit,
+      'Muitas tentativas de autenticação recusadas. Aguarde alguns minutos e tente novamente.'
+    );
+    return;
+  }
+
   const result = await verifyFirebaseIdTokenAndAllowlist(
     req.headers.authorization,
     { projectId: FIREBASE_PROJECT_ID }
   );
   if (!result.ok) {
+    rateLimiter.consume(
+      authFailKey,
+      RATE_LIMIT_AUTH_FAIL_MAX,
+      RATE_LIMIT_AUTH_FAIL_WINDOW_MS
+    );
     res.status(result.status).json({ error: result.error });
     return;
   }
+
+  rateLimiter.reset(authFailKey);
+  res.locals.authorizedEmail = result.email ?? '';
   next();
 }
 
@@ -711,7 +824,38 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', true);
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '30mb' }));
+
+  const distDir = path.resolve(__dirname, 'dist');
+  const distIndexPath = path.join(distDir, 'index.html');
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NODE_ENV !== 'development' && fs.existsSync(distIndexPath));
+
+  // HTTP Security Headers (CSP compatible with Firebase Auth & Google Fonts, HSTS, X-Frame-Options, etc.)
+  app.use((req, res, next) => {
+    const isHttps =
+      req.secure ||
+      String(req.headers['x-forwarded-proto'] ?? '')
+        .split(',')[0]
+        ?.trim()
+        .toLowerCase() === 'https';
+    const headers = buildSecurityHeaders({ isProduction, isHttps });
+    for (const [headerName, headerValue] of Object.entries(headers)) {
+      res.setHeader(headerName, headerValue);
+    }
+    next();
+  });
+
+  // Strict payload size limits: 100kb globally, 30mb exclusively on POST /api/assistant/chat
+  const smallJsonParser = express.json({ limit: '100kb' });
+  const chatJsonParser = express.json({ limit: '30mb' });
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && req.path === '/api/assistant/chat') {
+      next();
+      return;
+    }
+    smallJsonParser(req, res, next);
+  });
 
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -726,28 +870,101 @@ async function startServer() {
     });
   });
 
+  // Global /api/* IP rate limit + server-enforced Read-Only mode guard
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health') {
+      next();
+      return;
+    }
+    const ip = getRequestClientIp(req);
+    const ipLimit = rateLimiter.consume(
+      `api:ip:${ip}`,
+      RATE_LIMIT_API_IP_MAX,
+      RATE_LIMIT_API_IP_WINDOW_MS
+    );
+    if (!ipLimit.allowed) {
+      sendRateLimitExceeded(
+        res,
+        ipLimit.retryAfterSeconds,
+        ipLimit.limit,
+        'Limite de requisições por minuto excedido. Aguarde alguns segundos e tente novamente.'
+      );
+      return;
+    }
+
+    const fullPath = `/api${req.path}`;
+    if (isRequestBlockedByServerReadOnly(req.method, fullPath)) {
+      res.status(403).json({
+        error:
+          'Modo Somente Leitura ativo no servidor: alterações de dados estão bloqueadas.',
+      });
+      return;
+    }
+    next();
+  });
+
   app.get('/api/auth/session', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const ip = getRequestClientIp(req);
+    const authFailKey = `authfail:ip:${ip}`;
+    const failStatus = rateLimiter.peek(
+      authFailKey,
+      RATE_LIMIT_AUTH_FAIL_MAX,
+      RATE_LIMIT_AUTH_FAIL_WINDOW_MS
+    );
+    if (!failStatus.allowed) {
+      sendRateLimitExceeded(
+        res,
+        failStatus.retryAfterSeconds,
+        failStatus.limit,
+        'Muitas tentativas de autenticação recusadas. Aguarde alguns minutos e tente novamente.'
+      );
+      return;
+    }
+
     const result = await verifyFirebaseIdTokenAndAllowlist(
       req.headers.authorization,
       { projectId: FIREBASE_PROJECT_ID }
     );
     if (!result.ok) {
+      rateLimiter.consume(
+        authFailKey,
+        RATE_LIMIT_AUTH_FAIL_MAX,
+        RATE_LIMIT_AUTH_FAIL_WINDOW_MS
+      );
       res.status(result.status).json({
         authorized: false,
         error: result.error,
       });
       return;
     }
+    rateLimiter.reset(authFailKey);
     res.status(200).json({
       authorized: true,
       email: result.email,
+      readOnlyMode: isServerReadOnlyMode(),
     });
   });
 
-  app.post('/api/assistant/chat', requireAuthorizedUser, async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    try {
+  app.post(
+    '/api/assistant/chat',
+    requireAuthorizedUser,
+    chatJsonParser,
+    async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      if (
+        !enforceScopedRateLimit(
+          req,
+          res,
+          'assistant-chat',
+          RATE_LIMIT_CHAT_MAX,
+          RATE_LIMIT_CHAT_WINDOW_MS,
+          'Limite temporário de consultas à Dona atingido. Aguarde alguns instantes e tente novamente.'
+        )
+      ) {
+        return;
+      }
+      try {
       const body = (req.body ?? {}) as AssistantChatRequestBody;
       const rawMessage = redactSensitiveTokens(body.message ?? '').trim();
       if (!rawMessage) {
@@ -904,6 +1121,19 @@ async function startServer() {
     const forceRefresh =
       req.query.force === 'true' || req.query.force === '1';
     if (
+      forceRefresh &&
+      !enforceScopedRateLimit(
+        req,
+        res,
+        'zapsign-force',
+        RATE_LIMIT_FORCE_REFRESH_MAX,
+        RATE_LIMIT_FORCE_REFRESH_WINDOW_MS,
+        'Limite de atualizações forçadas do ZapSign atingido. Aguarde um minuto e tente novamente.'
+      )
+    ) {
+      return;
+    }
+    if (
       !forceRefresh &&
       zapsignSignedListCache &&
       Date.now() - zapsignSignedListCache.cachedAt <= ZAPSIGN_LIST_CACHE_TTL_MS
@@ -1018,6 +1248,19 @@ async function startServer() {
 
     const forceRefresh =
       req.query.force === 'true' || req.query.force === '1';
+    if (
+      forceRefresh &&
+      !enforceScopedRateLimit(
+        req,
+        res,
+        'workspace-force',
+        RATE_LIMIT_FORCE_REFRESH_MAX,
+        RATE_LIMIT_FORCE_REFRESH_WINDOW_MS,
+        'Limite de sincronizações forçadas atingido. Aguarde um minuto e tente novamente.'
+      )
+    ) {
+      return;
+    }
 
     try {
       const snapshot = await getOrFetchServerWorkspaceSnapshot({ forceRefresh });
@@ -1054,6 +1297,18 @@ async function startServer() {
     requireAuthorizedUser,
     async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
+      if (
+        !enforceScopedRateLimit(
+          req,
+          res,
+          'drive-file',
+          RATE_LIMIT_DRIVE_FILE_MAX,
+          RATE_LIMIT_DRIVE_FILE_WINDOW_MS,
+          'Limite temporário de leitura de documentos do Drive atingido. Aguarde alguns instantes.'
+        )
+      ) {
+        return;
+      }
       const fileId =
         typeof req.query.fileId === 'string' ? req.query.fileId.trim() : '';
       if (!fileId || !/^[a-zA-Z0-9_-]{8,128}$/.test(fileId)) {
@@ -1227,8 +1482,20 @@ async function startServer() {
   app.post(
     '/api/workspace/cache/invalidate',
     requireAuthorizedUser,
-    (_req, res) => {
+    (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
+      if (
+        !enforceScopedRateLimit(
+          req,
+          res,
+          'cache-invalidate',
+          RATE_LIMIT_CACHE_INVALIDATE_MAX,
+          RATE_LIMIT_CACHE_INVALIDATE_WINDOW_MS,
+          'Limite de invalidação de cache atingido. Aguarde um minuto.'
+        )
+      ) {
+        return;
+      }
       serverWorkspaceCache.clear();
       res.json({ ok: true });
     }
@@ -1237,12 +1504,6 @@ async function startServer() {
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Rota de API não encontrada.' });
   });
-
-  const distDir = path.resolve(__dirname, 'dist');
-  const distIndexPath = path.join(distDir, 'index.html');
-  const isProduction =
-    process.env.NODE_ENV === 'production' ||
-    (process.env.NODE_ENV !== 'development' && fs.existsSync(distIndexPath));
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
@@ -1319,7 +1580,10 @@ async function startServer() {
   server.headersTimeout = 66_000;
 
   server.on('error', (err: NodeJS.ErrnoException) => {
-    console.error('[Barreto Flow] Falha fatal ao escutar porta:', err.message);
+    console.error(
+      '[Barreto Flow] Falha fatal ao escutar porta:',
+      redactSensitiveTokens(err.message).slice(0, 300)
+    );
     process.exit(1);
   });
 
@@ -1340,7 +1604,10 @@ async function startServer() {
     server.close((closeErr) => {
       clearTimeout(forceTimer);
       if (closeErr) {
-        console.error('[Barreto Flow] Erro ao fechar conexões HTTP:', closeErr.message);
+        console.error(
+          '[Barreto Flow] Erro ao fechar conexões HTTP:',
+          redactSensitiveTokens(closeErr.message).slice(0, 300)
+        );
         process.exit(1);
       }
       console.log('[Barreto Flow] Servidor encerrado com sucesso.');
@@ -1353,19 +1620,26 @@ async function startServer() {
   process.on('unhandledRejection', (reason) => {
     console.error(
       '[Barreto Flow] Unhandled Promise Rejection capturada:',
-      reason instanceof Error ? reason.stack || reason.message : reason
+      redactSensitiveTokens(
+        reason instanceof Error ? reason.stack || reason.message : String(reason ?? '')
+      ).slice(0, 500)
     );
   });
   process.on('uncaughtException', (err) => {
     console.error(
       '[Barreto Flow] Uncaught Exception capturada:',
-      err.stack || err.message
+      redactSensitiveTokens(err.stack || err.message).slice(0, 500)
     );
     gracefulShutdown('uncaughtException', 1);
   });
 }
 
 startServer().catch((err) => {
-  console.error('[Barreto Flow] Falha ao iniciar servidor:', err);
+  console.error(
+    '[Barreto Flow] Falha ao iniciar servidor:',
+    redactSensitiveTokens(
+      err instanceof Error ? err.stack || err.message : String(err ?? '')
+    ).slice(0, 500)
+  );
   process.exit(1);
 });

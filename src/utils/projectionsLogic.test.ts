@@ -86,3 +86,112 @@ test('buildProjectionsChartData returns 10 points with goals and growing simulat
   assert.ok(nov && nov.meta === 32000 && nov.projecao >= nov.previsto);
   assert.ok(dec && dec.meta === 35000 && dec.projecao >= dec.previsto);
 });
+
+test('Phase 2: computePortfolioBaseline and buildProjectionsChartData exclude canceled clients, handle partial payments, and align recebido with Pagamentos ledger', () => {
+  const mixedClients = [
+    {
+      id: 'active-1',
+      fullName: 'Mariana Ativa',
+      phone: '61991234567',
+      caseType: 'Divórcio',
+      driveStage: '01- Etapa Luis' as const,
+      driveFolderUrl: 'https://drive.google.com/drive/folders/1',
+      modality: 'Parcelado' as const,
+      contractedTotal: 2000,
+      installments: [
+        {
+          id: 'a-1',
+          clientId: 'active-1',
+          clientName: 'Mariana Ativa',
+          installmentNumber: 1,
+          totalInstallments: 2,
+          amount: 1000,
+          receivedAmount: 600,
+          remainingAmount: 400,
+          dueDate: '2026-11-10',
+          lastPaymentDate: '2026-11-12',
+        },
+        {
+          id: 'a-2',
+          clientId: 'active-1',
+          clientName: 'Mariana Ativa',
+          installmentNumber: 2,
+          totalInstallments: 2,
+          amount: 1000,
+          dueDate: '2026-12-10',
+        },
+      ],
+    },
+    {
+      id: 'canceled-1',
+      fullName: 'Carla Desistente',
+      phone: '61998887777',
+      caseType: 'Alimentos',
+      driveStage: '01- Etapa Luis' as const,
+      driveFolderUrl: 'https://drive.google.com/drive/folders/2',
+      modality: 'Parcelado' as const,
+      contractedTotal: 50000,
+      isCanceled: true,
+      installments: [
+        {
+          id: 'c-1',
+          clientId: 'canceled-1',
+          clientName: 'Carla Desistente',
+          installmentNumber: 1,
+          totalInstallments: 1,
+          amount: 50000,
+          dueDate: '2026-11-10',
+        },
+      ],
+    },
+  ];
+
+  const baseline = computePortfolioBaseline(mixedClients, TODAY);
+  assert.equal(baseline.averageTicket, 2000);
+  assert.equal(baseline.fixedContractsCount, 1);
+
+  const inputs = getPresetSimulatorInputs('meta', baseline);
+  const outputs = calculateSimulatorOutputs(inputs);
+
+  // Without Pagamentos ledger -> uses partial receivedAmount (600) and excludes canceled 50000
+  const chartNoLedger = buildProjectionsChartData(
+    mixedClients,
+    {},
+    inputs,
+    outputs,
+    '2026-11',
+    DEFAULT_MONTHLY_GOAL
+  );
+  const novNoLedger = chartNoLedger.find((p) => p.monthKey === '2026-11');
+  assert.equal(novNoLedger?.previsto, 1000);
+  assert.equal(novNoLedger?.recebido, 600);
+
+  // With Pagamentos ledger -> aligns recebido with active Pagamentos entries
+  const chartWithLedger = buildProjectionsChartData(
+    mixedClients,
+    {},
+    inputs,
+    outputs,
+    '2026-11',
+    DEFAULT_MONTHLY_GOAL,
+    [
+      {
+        idPagamento: 'P1',
+        valor: 620,
+        valorAtivo: 620,
+        mesRecebido: '2026-11',
+        statusRegistro: 'PAGO',
+      },
+      {
+        idPagamento: 'P2',
+        valor: 9999,
+        valorAtivo: 9999,
+        mesRecebido: '2026-11',
+        statusRegistro: 'PENDENTE',
+      },
+    ]
+  );
+  const novLedger = chartWithLedger.find((p) => p.monthKey === '2026-11');
+  assert.equal(novLedger?.previsto, 1000);
+  assert.equal(novLedger?.recebido, 620);
+});

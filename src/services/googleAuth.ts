@@ -32,7 +32,7 @@ let cachedAccessToken: string | null = null;
 async function verifySessionWithServer(
   user: User
 ): Promise<
-  | { status: 'authorized'; email: string }
+  | { status: 'authorized'; email: string; readOnlyMode: boolean }
   | { status: 'unauthorized' }
   | { status: 'error'; error: string }
 > {
@@ -57,6 +57,7 @@ async function verifySessionWithServer(
     const payload = (await res.json().catch(() => ({}))) as {
       authorized?: boolean;
       email?: string;
+      readOnlyMode?: boolean;
       error?: string;
     };
 
@@ -64,6 +65,7 @@ async function verifySessionWithServer(
       return {
         status: 'authorized',
         email: payload.email ?? user.email ?? '',
+        readOnlyMode: payload.readOnlyMode !== false,
       };
     }
 
@@ -87,7 +89,11 @@ async function verifySessionWithServer(
 }
 
 export const subscribeAppAuth = (callbacks: {
-  onAuthorized: (user: User, workspaceToken: string | null) => void;
+  onAuthorized: (
+    user: User,
+    workspaceToken: string | null,
+    meta?: { serverReadOnlyMode: boolean }
+  ) => void;
   onUnauthorized: (rejectedEmail: string) => void;
   onUnauthenticated: () => void;
   onAuthError?: (message: string) => void;
@@ -108,7 +114,9 @@ export const subscribeAppAuth = (callbacks: {
     if (seq !== checkSeq) return;
 
     if (verification.status === 'authorized') {
-      callbacks.onAuthorized(user, cachedAccessToken);
+      callbacks.onAuthorized(user, cachedAccessToken, {
+        serverReadOnlyMode: verification.readOnlyMode,
+      });
       return;
     }
 
@@ -127,7 +135,12 @@ export const subscribeAppAuth = (callbacks: {
 };
 
 export const signInAppWithGoogle = async (): Promise<
-  | { authorized: true; user: User; accessToken: string | null }
+  | {
+      authorized: true;
+      user: User;
+      accessToken: string | null;
+      serverReadOnlyMode: boolean;
+    }
   | { authorized: false; rejectedEmail: string; error?: string }
 > => {
   isSigningIn = true;
@@ -152,6 +165,7 @@ export const signInAppWithGoogle = async (): Promise<
       authorized: true,
       user: result.user,
       accessToken: cachedAccessToken,
+      serverReadOnlyMode: verification.readOnlyMode,
     };
   } finally {
     isSigningIn = false;
@@ -200,7 +214,28 @@ export const getFirebaseIdToken = async (
   return await user.getIdToken(forceRefresh);
 };
 
+export const revokeGoogleOAuthToken = async (
+  accessToken: string | null | undefined
+): Promise<boolean> => {
+  const token = String(accessToken ?? '').trim();
+  if (!token) return false;
+  try {
+    const res = await fetch('https://oauth2.googleapis.com/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token }).toString(),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+};
+
 export const signOutGoogleWorkspace = async (): Promise<void> => {
-  await auth.signOut();
+  const tokenToRevoke = cachedAccessToken;
   cachedAccessToken = null;
+  await Promise.allSettled([
+    revokeGoogleOAuthToken(tokenToRevoke),
+    auth.signOut(),
+  ]);
 };

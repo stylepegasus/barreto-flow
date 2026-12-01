@@ -40,6 +40,9 @@ import {
   filterClients,
   formatCurrencyBRL,
   formatDateBR,
+  getInstallmentDisplayAmount,
+  isPartialInstallment,
+  safeExternalHttpsUrl,
 } from '../utils/honorariosLogic';
 import {
   extractPrimarySignerName,
@@ -123,6 +126,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   >(null);
   const [zapSignExpanded, setZapSignExpanded] = useState(false);
   const [integrityExpanded, setIntegrityExpanded] = useState(false);
+  const [showCanceled, setShowCanceled] = useState(false);
+
+  const canceledCount = clients.filter((c) => c.isCanceled).length;
+  const activeClientsCount = clients.length - canceledCount;
 
   const getClientWarnings = (client: EnrichedClientCase): ClientSyncWarning[] =>
     client.syncWarnings ?? healthReport?.warningsByClientId[client.id] ?? [];
@@ -170,6 +177,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     search,
     stage: stageFilter,
     modality: modalityFilter,
+    includeCanceled: showCanceled,
   }) as EnrichedClientCase[];
 
   const filtered = onlyWithWarnings
@@ -221,7 +229,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             </button>
           )}
           <p className="text-xs font-medium text-[#313131]/65 tabular-nums whitespace-nowrap">
-            Exibindo {filtered.length} de {clients.length} clientes
+            Exibindo {filtered.length} de{' '}
+            {showCanceled ? clients.length : activeClientsCount}{' '}
+            {showCanceled ? 'clientes' : 'clientes ativos'}
           </p>
         </div>
       </div>
@@ -314,9 +324,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         Documento: {doc.name}
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                        {item.driveFolder ? (
+                        {item.driveFolder &&
+                        safeExternalHttpsUrl(item.driveFolder.urlPasta) ? (
                           <a
-                            href={item.driveFolder.urlPasta}
+                            href={safeExternalHttpsUrl(item.driveFolder.urlPasta)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 rounded border border-[#DCB14A]/70 bg-white px-2 py-0.5 text-[10px] font-medium text-[#313131] hover:border-[#8D6A14]"
@@ -352,9 +363,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           Pré-preencher cadastro
                         </button>
                       )}
-                      {doc.signedFileUrl && (
+                      {safeExternalHttpsUrl(doc.signedFileUrl) && (
                         <a
-                          href={doc.signedFileUrl}
+                          href={safeExternalHttpsUrl(doc.signedFileUrl)!}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 rounded-md border border-[#313131]/20 bg-white px-2.5 py-1 text-[11px] font-medium text-[#8D6A14] hover:border-[#DCB14A] whitespace-nowrap"
@@ -543,6 +554,24 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             </select>
           </div>
         </div>
+
+        {canceledCount > 0 && (
+          <div className="mt-3 flex items-center justify-between border-t border-[#313131]/10 pt-3 text-xs text-[#313131]/70">
+            <span>
+              Clientes cancelados/desistentes ficam ocultos por padrão para manter a carteira ativa limpa.
+            </span>
+            <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-[#313131] whitespace-nowrap shrink-0 ml-3">
+              <input
+                type="checkbox"
+                checked={showCanceled}
+                onChange={(e) => setShowCanceled(e.target.checked)}
+                data-testid="toggle-show-canceled"
+                className="h-3.5 w-3.5 rounded border-[#313131]/30 accent-[#313131]"
+              />
+              <span>Mostrar cancelados ({canceledCount})</span>
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Clients List */}
@@ -594,11 +623,19 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 .filter((id): id is string => Boolean(id))
             );
             const situacaoColor =
-              totals.situacao === 'Com atraso'
-                ? 'text-red-700'
-                : totals.situacao === 'Quitado'
-                  ? 'text-emerald-700'
-                  : 'text-[#8D6A14]';
+              totals.situacao === 'Cancelado'
+                ? 'text-[#313131]/55'
+                : totals.situacao === 'Com atraso'
+                  ? 'text-red-700'
+                  : totals.situacao === 'Quitado'
+                    ? 'text-emerald-700'
+                    : 'text-[#8D6A14]';
+            const safeDriveFolderHref = safeExternalHttpsUrl(
+              client.driveFolderUrl
+            );
+            const safeZapSignPdfHref = safeExternalHttpsUrl(
+              latestZapSignDoc?.signedFileUrl
+            );
 
             return (
               <div
@@ -641,9 +678,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               ? ` · ${formatZapSignDateBR(latestZapSignDoc.signedAt)}`
                               : ''}
                           </span>
-                          {latestZapSignDoc.signedFileUrl && (
+                          {safeZapSignPdfHref && (
                             <a
-                              href={latestZapSignDoc.signedFileUrl}
+                              href={safeZapSignPdfHref}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#8D6A14] hover:underline"
@@ -730,16 +767,18 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
                     {/* Actions */}
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <a
-                        href={client.driveFolderUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#313131]/20 bg-white px-3 py-2 text-xs font-medium text-[#313131] hover:bg-[#F6F3EC] whitespace-nowrap shrink-0"
-                      >
-                        <FolderOpen className="h-3.5 w-3.5 text-[#8D6A14]" />
-                        Pasta no Drive
-                        <ExternalLink className="h-3 w-3 opacity-60" />
-                      </a>
+                      {safeDriveFolderHref && (
+                        <a
+                          href={safeDriveFolderHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#313131]/20 bg-white px-3 py-2 text-xs font-medium text-[#313131] hover:bg-[#F6F3EC] whitespace-nowrap shrink-0"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5 text-[#8D6A14]" />
+                          Pasta no Drive
+                          <ExternalLink className="h-3 w-3 opacity-60" />
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() => toggleDocsExpand(client.id)}
@@ -829,15 +868,17 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               </div>
 
                               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                                <a
-                                  href={file.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-md border border-[#313131]/20 bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#313131] hover:bg-[#F6F3EC] whitespace-nowrap"
-                                >
-                                  Abrir no Drive
-                                  <ExternalLink className="h-3 w-3 opacity-60" />
-                                </a>
+                                {safeExternalHttpsUrl(file.url) && (
+                                  <a
+                                    href={safeExternalHttpsUrl(file.url)!}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-[#313131]/20 bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#313131] hover:bg-[#F6F3EC] whitespace-nowrap"
+                                  >
+                                    Abrir no Drive
+                                    <ExternalLink className="h-3 w-3 opacity-60" />
+                                  </a>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => onAnalyzeDocument(client, file)}
@@ -922,7 +963,16 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     )}
                                   </td>
                                   <td className="py-2.5 pr-4 font-medium text-[#313131] tabular-nums">
-                                    {formatCurrencyBRL(inst.amount)}
+                                    <span>
+                                      {formatCurrencyBRL(
+                                        getInstallmentDisplayAmount(inst)
+                                      )}
+                                    </span>
+                                    {isPartialInstallment(inst) && (
+                                      <span className="ml-1.5 text-[10px] font-medium text-[#8D6A14]">
+                                        (parcial de {formatCurrencyBRL(inst.amount)})
+                                      </span>
+                                    )}
                                   </td>
                                   <td className="py-2.5 pr-4">
                                     <span
