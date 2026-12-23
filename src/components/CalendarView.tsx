@@ -108,16 +108,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-[#313131]/12 pb-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-ink/12 pb-5">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-[#313131]">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-ink">
             Calendário de Cobranças
           </h1>
-          <p className="mt-1.5 text-sm text-[#313131]/70 flex items-center gap-2">
-            <Clock className="h-4 w-4 text-[#8D6A14] shrink-0" />
+          <p className="mt-1.5 text-sm text-ink/70 flex items-center gap-2">
+            <Clock className="h-4 w-4 text-gold-ink shrink-0" />
             <span>
               Mostrando apenas os dias com clientes para cobrar · Horário padrão:{' '}
-              <strong className="font-semibold text-[#313131] tabular-nums">
+              <strong className="font-semibold text-ink tabular-nums">
                 13h30 às 14h30
               </strong>
             </span>
@@ -130,18 +130,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             type="button"
             onClick={handlePrevMonth}
             aria-label="Mês anterior"
-            className="rounded-lg border border-[#313131]/20 bg-white p-2 text-[#313131] hover:bg-[#313131]/5"
+            className="rounded-lg border border-ink/20 bg-card p-2 text-ink hover:bg-ink/5"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <span className="min-w-[155px] text-center font-serif text-base font-bold text-[#313131]">
+          <span className="min-w-[155px] text-center font-serif text-base font-bold text-ink">
             {MONTH_NAMES_PT[viewMonth - 1]} {viewYear}
           </span>
           <button
             type="button"
             onClick={handleNextMonth}
             aria-label="Próximo mês"
-            className="rounded-lg border border-[#313131]/20 bg-white p-2 text-[#313131] hover:bg-[#313131]/5"
+            className="rounded-lg border border-ink/20 bg-card p-2 text-ink hover:bg-ink/5"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -149,12 +149,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       </div>
 
       {billingDays.length === 0 ? (
-        <div className="rounded-xl border border-[#313131]/12 bg-white p-12 text-center">
-          <CalendarClock className="mx-auto h-9 w-9 text-[#8D6A14]" />
-          <h2 className="mt-4 font-serif text-lg font-bold text-[#313131]">
+        <div className="rounded-xl border border-ink/12 bg-card p-12 text-center">
+          <CalendarClock className="mx-auto h-9 w-9 text-gold-ink" />
+          <h2 className="mt-4 font-serif text-lg font-bold text-ink">
             Nenhuma cobrança agendada em {MONTH_NAMES_PT[viewMonth - 1]}
           </h2>
-          <p className="mt-1.5 text-sm text-[#313131]/65">
+          <p className="mt-1.5 text-sm text-ink/65">
             Navegue para outro mês para visualizar os dias de vencimento.
           </p>
         </div>
@@ -162,7 +162,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
           {/* Left: Clean Calendar of ONLY Billing Days */}
           <div className="lg:col-span-7 space-y-4">
-            <div className="flex items-center justify-between text-xs text-[#313131]/70 px-1">
+            <div className="flex items-center justify-between text-xs text-ink/70 px-1">
               <span className="tabular-nums">
                 {billingDays.length}{' '}
                 {billingDays.length === 1
@@ -171,7 +171,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </span>
               <span className="tabular-nums">
                 Total previsto no mês:{' '}
-                <strong className="text-[#313131]">
+                <strong className="text-ink">
                   {formatCurrencyBRL(monthTotal)}
                 </strong>
               </span>
@@ -196,16 +196,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     type="button"
                     onClick={() => setSelectedDateISO(day.dateISO)}
                     aria-pressed={isSelected}
-                    className={`w-full text-left rounded-xl border p-4 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-[#DCB14A] ${
+                    className={`w-full text-left rounded-xl border p-4 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-gold ${
                       isSelected
-                        ? 'border-[#313131] bg-[#313131] text-[#FFFFFF]'
-                        : 'border-[#313131]/12 bg-white text-[#313131] hover:border-[#DCB14A]'
+                        ? 'border-ink bg-solid text-white'
+                        : 'border-ink/12 bg-card text-ink hover:border-gold'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`text-xs font-medium ${
-                          isSelected ? 'text-[#FFD559]' : 'text-[#313131]/60'
+                          isSelected ? 'text-gold-bright' : 'text-ink/60'
                         }`}
                       >
                         {getWeekdayLabel(day.dateISO)}
@@ -232,7 +232,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       ) : (
                         <span
                           className={`text-xs font-medium ${
-                            isSelected ? 'text-white/80' : 'text-[#313131]/55'
+                            isSelected ? 'text-white/80' : 'text-ink/55'
                           }`}
                         >
                           13h30–14h30
@@ -248,8 +248,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <p
                       className={`mt-1.5 inline-block rounded-md px-2 py-0.5 text-xs font-medium tabular-nums ${
                         isSelected
-                          ? 'bg-[#DCB14A]/20 text-[#FFD559]'
-                          : 'bg-[#F6F3EC] text-[#313131]/85'
+                          ? 'bg-gold/20 text-gold-bright'
+                          : 'bg-sunken text-ink/85'
                       }`}
                     >
                       Dia {day.dayOfMonth} • {clientLabel} •{' '}
@@ -264,31 +264,31 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           {/* Right: Lateral Detail Panel for Selected Day */}
           <aside
             aria-label="Detalhes das cobranças do dia selecionado"
-            className="lg:col-span-5 rounded-xl border border-[#313131]/12 bg-white p-6 lg:sticky lg:top-6"
+            className="lg:col-span-5 rounded-xl border border-ink/12 bg-card p-6 lg:sticky lg:top-6"
           >
             {selectedDay ? (
               <div>
-                <div className="border-b border-[#313131]/12 pb-4">
+                <div className="border-b border-ink/12 pb-4">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-serif text-xl font-bold text-[#313131] tabular-nums">
+                    <h2 className="font-serif text-xl font-bold text-ink tabular-nums">
                       Dia {String(selectedDay.dayOfMonth).padStart(2, '0')} —{' '}
                       {MONTH_NAMES_PT[viewMonth - 1]}
                     </h2>
-                    <span className="text-xs font-semibold text-[#8D6A14] tabular-nums whitespace-nowrap">
+                    <span className="text-xs font-semibold text-gold-ink tabular-nums whitespace-nowrap">
                       13h30 às 14h30
                     </span>
                   </div>
-                  <p className="mt-1 text-sm text-[#313131]/70 tabular-nums">
+                  <p className="mt-1 text-sm text-ink/70 tabular-nums">
                     {selectedDay.clientCount}{' '}
                     {selectedDay.clientCount === 1 ? 'cliente' : 'clientes'} ·
                     Total do dia:{' '}
-                    <strong className="font-semibold text-[#313131]">
+                    <strong className="font-semibold text-ink">
                       {formatCurrencyBRL(selectedDay.totalAmount)}
                     </strong>
                   </p>
                 </div>
 
-                <div className="mt-4 divide-y divide-[#313131]/10 max-h-[600px] overflow-y-auto pr-1">
+                <div className="mt-4 divide-y divide-ink/10 max-h-[600px] overflow-y-auto pr-1">
                   {selectedDay.items.map((item) => {
                     const isPaid = item.status === 'Paga';
                     const isOverdue = item.status === 'Atrasada';
@@ -297,10 +297,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       <div key={item.id} className="py-4 first:pt-1 last:pb-1">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <p className="font-semibold text-sm text-[#313131]">
+                            <p className="font-semibold text-sm text-ink">
                               {item.clientName}
                             </p>
-                            <p className="mt-0.5 text-xs text-[#313131]/65 tabular-nums">
+                            <p className="mt-0.5 text-xs text-ink/65 tabular-nums">
                               Parcela {item.installmentNumber}/
                               {item.totalInstallments} ·{' '}
                               <span
@@ -309,7 +309,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                     ? 'text-emerald-700'
                                     : isOverdue
                                       ? 'text-red-700'
-                                      : 'text-[#8D6A14]'
+                                      : 'text-gold-ink'
                                 }`}
                               >
                                 {item.status}
@@ -318,11 +318,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           </div>
 
                           <div className="text-right shrink-0">
-                            <p className="font-semibold text-sm text-[#313131] tabular-nums whitespace-nowrap">
+                            <p className="font-semibold text-sm text-ink tabular-nums whitespace-nowrap">
                               {formatCurrencyBRL(getInstallmentDisplayAmount(item))}
                             </p>
                             {isPartialInstallment(item) && (
-                              <p className="text-[10px] font-medium text-[#8D6A14] tabular-nums whitespace-nowrap">
+                              <p className="text-[10px] font-medium text-gold-ink tabular-nums whitespace-nowrap">
                                 parcial de {formatCurrencyBRL(item.amount)}
                               </p>
                             )}
@@ -343,18 +343,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               type="button"
                               onClick={() => onQuitarParcela(item)}
                               aria-label={`Quitar parcela de ${item.clientName}`}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#313131] px-3 py-1.5 text-xs font-medium text-[#FFFFFF] hover:bg-[#313131]/90 whitespace-nowrap shrink-0"
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-solid px-3 py-1.5 text-xs font-medium text-white hover:bg-solid/90 whitespace-nowrap shrink-0"
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5 text-[#FFD559]" />
+                              <CheckCircle2 className="h-3.5 w-3.5 text-gold-bright" />
                               Quitar Parcela
                             </button>
                             <button
                               type="button"
                               onClick={() => onAlterarData(item)}
                               aria-label={`Alterar data da parcela de ${item.clientName}`}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#313131]/20 bg-white px-3 py-1.5 text-xs font-medium text-[#313131] hover:bg-[#F6F3EC] whitespace-nowrap shrink-0"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-ink/20 bg-card px-3 py-1.5 text-xs font-medium text-ink hover:bg-sunken whitespace-nowrap shrink-0"
                             >
-                              <CalendarClock className="h-3.5 w-3.5 text-[#313131]/65" />
+                              <CalendarClock className="h-3.5 w-3.5 text-ink/65" />
                               Alterar Data
                             </button>
                             <button
@@ -362,9 +362,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               onClick={() => onOpenWhatsApp(item)}
                               aria-label={`Enviar lembrete no WhatsApp para ${item.clientName}`}
                               title="Enviar lembrete no WhatsApp"
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#313131]/20 bg-white px-2.5 py-1.5 text-xs font-medium text-[#313131] hover:bg-[#F6F3EC] whitespace-nowrap shrink-0"
+                              className="inline-flex items-center gap-1 rounded-lg border border-ink/20 bg-card px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-sunken whitespace-nowrap shrink-0"
                             >
-                              <MessageCircle className="h-3.5 w-3.5 text-[#8D6A14]" />
+                              <MessageCircle className="h-3.5 w-3.5 text-gold-ink" />
                               WhatsApp
                             </button>
                           </div>
@@ -382,7 +382,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 </div>
               </div>
             ) : (
-              <p className="text-sm text-[#313131]/65">
+              <p className="text-sm text-ink/65">
                 Selecione um dia ao lado para ver as cobranças.
               </p>
             )}

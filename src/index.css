@@ -1,24 +1,122 @@
 @import "tailwindcss";
 
+/* Brand Kit: escuro é o padrão; claro em html[data-tema="claro"]. */
 @theme {
   --font-serif: "Libre Baskerville", Georgia, Cambria, "Times New Roman", Times, serif;
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --color-graphite: #313131;
-  --color-ivory: #F6F3EC;
-  --color-gold: #DCB14A;
-  --color-gold-bright: #FFD559;
-  --color-gold-ink: #8D6A14;
+
+  --color-gold: #C5A880;
+  --color-gold-bright: #F5D87E;
+  --color-gold-ink: #C5A880;
+  --color-canvas: #0A0A0A;
+  --color-card: #121212;
+  --color-sunken: #1C1C1C;
+  --color-ink: #E5E5E5;
+  --color-solid: #2A2824;
+  --color-onsolid: #E5E5E5;
+  --color-zap: #34D399;
+
+  --color-red-50: #2A1414;
+  --color-red-100: #3A1A1A;
+  --color-red-700: #F08A80;
+  --color-red-800: #F4A198;
+  --color-red-900: #F8B9B2;
+  --color-red-950: #FBD0CB;
+  --color-amber-50: #261D0D;
+  --color-amber-700: #E3B35B;
+  --color-amber-800: #EBC27A;
+  --color-amber-900: #F1D199;
+  --color-amber-950: #F6E0B8;
+  --color-emerald-50: #0E231B;
+  --color-emerald-700: #4CC99A;
+  --color-emerald-800: #6BD6AE;
+  --color-emerald-900: #8FE2C2;
+}
+
+html[data-tema="claro"] {
+  --color-gold-ink: #7A5F32;
+  --color-canvas: #F8F9FA;
+  --color-card: #FFFFFF;
+  --color-sunken: #F1F1EF;
+  --color-ink: #171717;
+  --color-solid: #171717;
+  --color-zap: #047857;
+
+  --color-red-50: #FEF2F2;
+  --color-red-100: #FEE2E2;
+  --color-red-700: #B42318;
+  --color-red-800: #912018;
+  --color-red-900: #7A271A;
+  --color-red-950: #450A0A;
+  --color-amber-50: #FFFBEB;
+  --color-amber-700: #B45309;
+  --color-amber-800: #92400E;
+  --color-amber-900: #78350F;
+  --color-amber-950: #451A03;
+  --color-emerald-50: #ECFDF5;
+  --color-emerald-700: #047857;
+  --color-emerald-800: #065F46;
+  --color-emerald-900: #064E3B;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #F6F3EC;
-    color: #313131;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    color-scheme: dark;
+  }
+  html[data-tema="claro"] {
+    color-scheme: light;
   }
 
   h1, h2, h3, .font-editorial {
     font-family: var(--font-serif);
+  }
+
+  button:not(:disabled), select, label:has(input) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-gold);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .titulo-ouro {
+    background: linear-gradient(135deg, #C5A880 0%, #F5D87E 40%, #FFF3D4 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  html[data-tema="claro"] .titulo-ouro {
+    background-image: linear-gradient(135deg, #8A6D3B, #A68A5B);
+  }
+  .btn-ouro {
+    background: linear-gradient(135deg, #B08F5C, #C5A880 50%, #B89A6A);
+    color: #0A0A0A;
+  }
+  .btn-ouro:hover:not(:disabled) {
+    background: linear-gradient(135deg, #C0A070, #D4B892, #C5A880);
+    box-shadow: 0 8px 28px rgba(197, 168, 128, 0.3);
+  }
+  .vidro {
+    background: color-mix(in srgb, var(--color-card) 82%, transparent);
+    backdrop-filter: blur(16px) saturate(180%);
+    border: 1px solid color-mix(in srgb, var(--color-ink) 12%, transparent);
+    border-radius: 20px;
+  }
+  .campo {
+    width: 100%;
+    min-height: 44px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--color-ink) 22%, transparent);
+    background: var(--color-sunken);
+    color: var(--color-ink);
+    padding: 10px 12px;
+    font-size: 16px;
   }
 }
 

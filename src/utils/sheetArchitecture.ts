@@ -33,7 +33,10 @@ export function resolveStage(rawStage: string | undefined): DriveStage {
   if (!norm) return DRIVE_STAGES[0];
   if (norm.includes('luis') || norm.startsWith('01')) return '01- Etapa Luis';
   if (norm.includes('carlos') || norm.startsWith('02')) return '02- Etapa Carlos';
-  if (norm.includes('gilmar') || norm.startsWith('03')) return '03- Etapa Gilmar';
+  if (norm.includes('gilmar')) return '03- Etapa Gilmar';
+  if (norm.includes('paulo')) return '03- Etapa Paulo Filho';
+  if (norm.includes('execu')) return '05- Execução';
+  if (norm.startsWith('03')) return '03- Etapa Gilmar';
   if (norm.includes('emenda') || norm.startsWith('04')) return '04- Emendas';
   if (
     norm.includes('protocol') ||

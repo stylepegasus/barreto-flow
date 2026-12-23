@@ -7,6 +7,7 @@ import {
   User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import type { Permissao, Usuario } from '../flow/dominio.ts';
 
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
@@ -17,27 +18,43 @@ export const WORKSPACE_SCOPES = [
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const auth = getAuth(app);
 
+// Entrar no sistema só pede a identidade. Acesso a planilha, Drive e agenda é
+// pedido à parte, por quem usa a conexão manual em Configurações.
 const provider = new GoogleAuthProvider();
+provider.setCustomParameters({ prompt: 'select_account' });
+
+const workspaceProvider = new GoogleAuthProvider();
 for (const scope of WORKSPACE_SCOPES) {
-  provider.addScope(scope);
+  workspaceProvider.addScope(scope);
 }
-provider.setCustomParameters({
-  prompt: 'select_account',
-});
+workspaceProvider.setCustomParameters({ prompt: 'select_account' });
+
+export interface Sessao {
+  usuario: Usuario;
+  permissoes: Permissao[];
+  painelLigado: boolean;
+  readOnlyMode: boolean;
+}
+
+/** Só no servidor de desenvolvimento: /?demo=laura entra como pessoa fictícia. */
+const demoId = import.meta.env.DEV
+  ? new URLSearchParams(window.location.search).get('demo')
+  : null;
 
 let isSigningIn = false;
 // Token cached strictly in memory (never localStorage/sessionStorage)
 let cachedAccessToken: string | null = null;
 
+type Verificacao =
+  | { status: 'authorized'; sessao: Sessao }
+  | { status: 'unauthorized'; error?: string }
+  | { status: 'error'; error: string };
+
 async function verifySessionWithServer(
-  user: User
-): Promise<
-  | { status: 'authorized'; email: string; readOnlyMode: boolean }
-  | { status: 'unauthorized' }
-  | { status: 'error'; error: string }
-> {
+  getToken: (forceRefresh: boolean) => Promise<string>
+): Promise<Verificacao> {
   const attempt = async (forceRefresh: boolean) => {
-    const idToken = await user.getIdToken(forceRefresh);
+    const idToken = await getToken(forceRefresh);
     return fetch('/api/auth/session', {
       method: 'GET',
       headers: {
@@ -54,23 +71,25 @@ async function verifySessionWithServer(
       res = await attempt(true);
     }
 
-    const payload = (await res.json().catch(() => ({}))) as {
+    const payload = (await res.json().catch(() => ({}))) as Partial<Sessao> & {
       authorized?: boolean;
-      email?: string;
-      readOnlyMode?: boolean;
       error?: string;
     };
 
-    if (res.ok && payload.authorized === true) {
+    if (res.ok && payload.authorized === true && payload.usuario) {
       return {
         status: 'authorized',
-        email: payload.email ?? user.email ?? '',
-        readOnlyMode: payload.readOnlyMode !== false,
+        sessao: {
+          usuario: payload.usuario,
+          permissoes: payload.permissoes ?? [],
+          painelLigado: payload.painelLigado === true,
+          readOnlyMode: payload.readOnlyMode !== false,
+        },
       };
     }
 
-    if (res.status === 403 || res.status === 401) {
-      return { status: 'unauthorized' };
+    if (res.status === 403) {
+      return { status: 'unauthorized', error: payload.error };
     }
 
     return {
@@ -88,19 +107,26 @@ async function verifySessionWithServer(
   }
 }
 
+let reconferir: ((user: User | null) => Promise<void>) | null = null;
+
 export const subscribeAppAuth = (callbacks: {
-  onAuthorized: (
-    user: User,
-    workspaceToken: string | null,
-    meta?: { serverReadOnlyMode: boolean }
-  ) => void;
-  onUnauthorized: (rejectedEmail: string) => void;
+  onAuthorized: (sessao: Sessao) => void;
+  onUnauthorized: (rejectedEmail: string, error?: string) => void;
   onUnauthenticated: () => void;
-  onAuthError?: (message: string) => void;
-}) => {
+  onAuthError: (message: string) => void;
+}): (() => void) => {
+  if (demoId) {
+    void verifySessionWithServer(async () => `demo:${demoId}`).then((v) =>
+      v.status === 'authorized'
+        ? callbacks.onAuthorized(v.sessao)
+        : callbacks.onAuthError(v.error ?? 'Demonstração indisponível.')
+    );
+    return () => undefined;
+  }
+
   let checkSeq = 0;
 
-  return onAuthStateChanged(auth, async (user: User | null) => {
+  const aoMudar = async (user: User | null) => {
     const seq = ++checkSeq;
     if (!user) {
       if (!isSigningIn) {
@@ -110,13 +136,11 @@ export const subscribeAppAuth = (callbacks: {
       return;
     }
 
-    const verification = await verifySessionWithServer(user);
+    const verification = await verifySessionWithServer((f) => user.getIdToken(f));
     if (seq !== checkSeq) return;
 
     if (verification.status === 'authorized') {
-      callbacks.onAuthorized(user, cachedAccessToken, {
-        serverReadOnlyMode: verification.readOnlyMode,
-      });
+      callbacks.onAuthorized(verification.sessao);
       return;
     }
 
@@ -124,52 +148,23 @@ export const subscribeAppAuth = (callbacks: {
       const rejected = user.email ?? '';
       cachedAccessToken = null;
       await auth.signOut().catch(() => {});
-      callbacks.onUnauthorized(rejected);
+      callbacks.onUnauthorized(rejected, verification.error);
       return;
     }
 
-    cachedAccessToken = null;
-    callbacks.onAuthError?.(verification.error);
-    callbacks.onUnauthenticated();
-  });
+    // Servidor fora do ar não derruba o login: a tela mostra o erro e tenta de novo.
+    callbacks.onAuthError(verification.error);
+  };
+  reconferir = aoMudar;
+  return onAuthStateChanged(auth, aoMudar);
 };
 
-export const signInAppWithGoogle = async (): Promise<
-  | {
-      authorized: true;
-      user: User;
-      accessToken: string | null;
-      serverReadOnlyMode: boolean;
-    }
-  | { authorized: false; rejectedEmail: string; error?: string }
-> => {
-  isSigningIn = true;
-  try {
-    const result = await signInWithPopup(auth, provider);
-    const email = result.user.email ?? '';
-
-    const verification = await verifySessionWithServer(result.user);
-    if (verification.status !== 'authorized') {
-      cachedAccessToken = null;
-      await auth.signOut().catch(() => {});
-      return {
-        authorized: false,
-        rejectedEmail: verification.status === 'unauthorized' ? email : '',
-        error: verification.status === 'error' ? verification.error : undefined,
-      };
-    }
-
-    const credential = GoogleAuthProvider.credentialFromResult(result);
-    cachedAccessToken = credential?.accessToken ?? null;
-    return {
-      authorized: true,
-      user: result.user,
-      accessToken: cachedAccessToken,
-      serverReadOnlyMode: verification.readOnlyMode,
-    };
-  } finally {
-    isSigningIn = false;
-  }
+/** Abre o login. O resultado chega por subscribeAppAuth. */
+export const signInAppWithGoogle = async (): Promise<void> => {
+  // Já conectado, mas o servidor não tinha respondido: confere de novo, sem outra
+  // janela. O Firebase não avisa quando a mesma conta entra duas vezes.
+  const user = auth.currentUser ?? (await signInWithPopup(auth, provider)).user;
+  await reconferir?.(user);
 };
 
 export const signInWithGoogleWorkspace = async (): Promise<{
@@ -178,8 +173,10 @@ export const signInWithGoogleWorkspace = async (): Promise<{
 }> => {
   isSigningIn = true;
   try {
-    const result = await signInWithPopup(auth, provider);
-    const verification = await verifySessionWithServer(result.user);
+    const result = await signInWithPopup(auth, workspaceProvider);
+    const verification = await verifySessionWithServer((f) =>
+      result.user.getIdToken(f)
+    );
     if (verification.status !== 'authorized') {
       cachedAccessToken = null;
       await auth.signOut().catch(() => {});
@@ -209,6 +206,7 @@ export const getWorkspaceAccessToken = (): string | null => {
 export const getFirebaseIdToken = async (
   forceRefresh = false
 ): Promise<string | null> => {
+  if (demoId) return `demo:${demoId}`;
   const user = auth.currentUser;
   if (!user) return null;
   return await user.getIdToken(forceRefresh);

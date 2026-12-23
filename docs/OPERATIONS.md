@@ -94,3 +94,9 @@ O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspac
   - Implementado leitor nativo Google Cloud (Sheets API v4 + Drive API v3 + Calendar API v3 via Metadata Server do Cloud Run) com fallback automático para Apps Script v2.1 blindado (`90s` timeout, 1 retry e `stale-on-error`).
   - Adicionado pré-aquecimento automático no boot e renovação periódica em background (3 min) aproveitando `min-instances=1` do Cloud Run, entregando `< 100ms` na abertura do painel.
   - Adicionados logs estruturados em JSON para Google Cloud Logging, rota autenticada `GET /api/workspace/status`, painel de status Google Cloud em Configurações e tela de carregamento inicial em `App.tsx` (eliminando exibição momentânea de dados fictícios de demonstração durante o primeiro carregamento).
+
+### 2026-12-23 — Painel de Tarefas, Brand Kit e Login só de Identidade
+- **Painel de tarefas** desligado por padrão (`PAINEL_ENABLED`). Instalação e operação em [PAINEL.md](PAINEL.md).
+- **Honorários exigem permissão** no servidor; os clientes fictícios saíram da produção (falha de leitura mostra o erro e nenhum número).
+- **Login** pede só a identidade; Sheets, Drive e Agenda são pedidos apenas na conexão manual.
+- **Identidade visual** do Brand Kit, com tema escuro (padrão) e claro.

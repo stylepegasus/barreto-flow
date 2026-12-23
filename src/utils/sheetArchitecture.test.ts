@@ -12,6 +12,7 @@ import {
   parseFlexibleDateISO,
   parsePortugueseMonthKey,
   parseSheetTabToClients,
+  resolveStage,
 } from './sheetArchitecture';
 import { mapAppsScriptPayload } from './appsScriptMapper';
 
@@ -425,4 +426,12 @@ test('detectHeaderRowIndex finds headers on rows 9, 14, and 15 of the real Barre
   assert.equal(mapped.officialDashboard?.saldoTotalAReceber, 2000);
   assert.equal(mapped.officialDashboard?.recebidoNoMes, 250);
   assert.equal(mapped.payments?.length, 1);
+});
+
+test('etapas renomeadas do Drive não caem na etapa errada', () => {
+  assert.equal(resolveStage('03- Etapa Gilmar/Paulo Henrique Filho'), '03- Etapa Gilmar');
+  assert.equal(resolveStage('03- Etapa Paulo Filho'), '03- Etapa Paulo Filho');
+  assert.equal(resolveStage('04- Etapa Gilmar'), '03- Etapa Gilmar');
+  assert.equal(resolveStage('05- Execução'), '05- Execução');
+  assert.equal(resolveStage('Emendas'), '04- Emendas');
 });

@@ -50,6 +50,8 @@ COPY --from=builder --chown=node:node /app/server.ts ./server.ts
 COPY --from=builder --chown=node:node /app/src/utils ./src/utils
 COPY --from=builder --chown=node:node /app/src/services ./src/services
 COPY --from=builder --chown=node:node /app/src/types ./src/types
+COPY --from=builder --chown=node:node /app/src/flow ./src/flow
+COPY --from=builder --chown=node:node /app/src/server ./src/server
 
 USER node
 

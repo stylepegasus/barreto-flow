@@ -5,6 +5,7 @@ import { UNAUTHORIZED_USER_MESSAGE } from '../utils/authMessages';
 
 interface LoginViewProps {
   status: 'checking' | 'unauthenticated' | 'unauthorized';
+  aviso?: string | null;
   isSigningIn: boolean;
   rejectedEmail: string | null;
   errorMessage: string | null;
@@ -16,24 +17,25 @@ export const LoginView: React.FC<LoginViewProps> = ({
   isSigningIn,
   rejectedEmail,
   errorMessage,
+  aviso,
   onSignInWithGoogle,
 }) => {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#F6F3EC] px-4 py-10 text-[#313131]">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-canvas px-4 py-10 text-ink">
       <div
         data-testid="login-card"
-        className="w-full max-w-[460px] rounded-2xl border border-[#313131]/12 bg-white shadow-sm overflow-hidden"
+        className="w-full max-w-[460px] vidro overflow-hidden"
       >
-        <div className="h-1 w-full bg-gradient-to-r from-[#313131] via-[#DCB14A] to-[#313131]" />
+        <div className="h-1 w-full bg-gradient-to-r from-[#8A6D3B] via-[#F5D87E] to-[#8A6D3B]" />
 
         <div className="p-8 sm:p-10 space-y-6 text-center">
           <div className="flex flex-col items-center space-y-4">
             <BrandMark size="lg" />
             <div className="space-y-1.5">
-              <h1 className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-[#313131]">
-                Barreto Flow — Acesso Restrito
+              <h1 className="font-serif text-xl sm:text-2xl titulo-ouro font-bold tracking-tight">
+                Barreto Flow
               </h1>
-              <p className="font-serif text-xs italic text-[#313131]/70">
+              <p className="font-serif text-xs italic text-ink/70">
                 Compromisso com o Direito. Excelência no Resultado.
               </p>
             </div>
@@ -41,8 +43,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
           {status === 'checking' ? (
             <div className="flex flex-col items-center gap-3 py-6">
-              <Loader2 className="h-6 w-6 animate-spin text-[#DCB14A]" />
-              <p className="text-xs font-medium text-[#313131]/70">
+              <Loader2 className="h-6 w-6 animate-spin text-gold" />
+              <p className="text-xs font-medium text-ink/70">
                 Verificando sessão autorizada...
               </p>
             </div>
@@ -61,7 +63,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     </span>
                   </div>
                   <p className="text-sm font-bold leading-snug text-red-900">
-                    {UNAUTHORIZED_USER_MESSAGE}
+                    {errorMessage || UNAUTHORIZED_USER_MESSAGE}
                   </p>
                   {rejectedEmail && (
                     <p className="text-xs text-red-800/80 break-all">
@@ -70,13 +72,17 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   )}
                 </div>
               ) : (
-                <p className="text-xs leading-relaxed text-[#313131]/75">
+                <p className="text-sm leading-relaxed text-ink/75">
                   Ambiente interno da Barreto Advocacia Especializada. Utilize
-                  uma conta Google autorizada para acessar o painel de honorários.
+                  uma conta Google autorizada para entrar.
                 </p>
               )}
 
-              {errorMessage && (
+              {aviso && !errorMessage && (
+                <p role="status" className="text-sm text-gold-ink">{aviso}</p>
+              )}
+
+              {errorMessage && status !== 'unauthorized' && (
                 <div
                   role="alert"
                   className="rounded-lg border border-red-700/25 bg-red-50/80 px-4 py-2.5 text-xs text-red-900"
@@ -91,10 +97,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   onClick={onSignInWithGoogle}
                   disabled={isSigningIn}
                   data-testid="retry-google-login-btn"
-                  className="inline-flex w-full items-center justify-center gap-2.5 rounded-lg border border-[#313131]/25 bg-[#F6F3EC] px-4 py-2.5 text-xs font-semibold text-[#313131] transition-colors hover:border-[#DCB14A] hover:bg-white disabled:opacity-60"
+                  className="inline-flex w-full items-center justify-center gap-2.5 min-h-12 rounded-xl border border-ink/20 bg-white px-4 py-2.5 text-sm font-semibold text-[#171717] transition-colors hover:bg-[#F1F1EF] disabled:opacity-60"
                 >
                   {isSigningIn ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-[#8D6A14]" />
+                    <Loader2 className="h-4 w-4 animate-spin text-[#8A6D3B]" />
                   ) : (
                     <GoogleMarkIcon />
                   )}
@@ -110,10 +116,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   onClick={onSignInWithGoogle}
                   disabled={isSigningIn}
                   data-testid="google-login-btn"
-                  className="inline-flex w-full items-center justify-center gap-3 rounded-lg bg-[#313131] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#313131]/92 focus-visible:outline-2 focus-visible:outline-[#DCB14A] disabled:opacity-60"
+                  className="inline-flex w-full items-center justify-center gap-3 min-h-12 rounded-xl border border-ink/20 bg-white px-5 py-3 text-sm font-semibold text-[#171717] transition-colors hover:bg-[#F1F1EF] disabled:opacity-60"
                 >
                   {isSigningIn ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-[#FFD559]" />
+                    <Loader2 className="h-4 w-4 animate-spin text-[#8A6D3B]" />
                   ) : (
                     <GoogleMarkIcon />
                   )}
@@ -127,7 +133,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </div>
       </div>
 
-      <p className="mt-6 text-[11px] text-[#313131]/55">
+      <p className="mt-6 text-[11px] text-ink/55">
         Barreto Advocacia Especializada · Acesso exclusivo à equipe autorizada
       </p>
     </div>

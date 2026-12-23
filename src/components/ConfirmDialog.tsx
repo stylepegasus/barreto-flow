@@ -33,11 +33,11 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
     >
-      <div className="w-full max-w-md rounded-xl border border-[#313131]/15 bg-[#F6F3EC] p-6 shadow-xl">
+      <div className="w-full max-w-md rounded-xl border border-ink/15 bg-sunken p-6 shadow-xl">
         <div className="flex items-start justify-between gap-4">
           <h3
             id="confirm-dialog-title"
-            className="font-serif text-lg font-bold text-[#313131]"
+            className="font-serif text-lg font-bold text-ink"
           >
             {title}
           </h3>
@@ -46,18 +46,18 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             onClick={onCancel}
             disabled={busy}
             aria-label="Fechar confirmação"
-            className="rounded-md p-1 text-[#313131]/55 hover:bg-[#313131]/5 hover:text-[#313131]"
+            className="rounded-md p-1 text-ink/55 hover:bg-ink/5 hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <p className="mt-3 text-sm leading-relaxed text-[#313131]/80">
+        <p className="mt-3 text-sm leading-relaxed text-ink/80">
           {description}
         </p>
 
         {details && details.length > 0 && (
-          <ul className="mt-4 space-y-1.5 rounded-lg border border-[#313131]/12 bg-white px-4 py-3 text-xs text-[#313131]/85">
+          <ul className="mt-4 space-y-1.5 rounded-lg border border-ink/12 bg-card px-4 py-3 text-xs text-ink/85">
             {details.map((line, i) => (
               <li key={i} className="leading-relaxed">
                 {line}
@@ -71,7 +71,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="rounded-lg border border-[#313131]/20 bg-white px-4 py-2 text-sm font-medium text-[#313131] hover:bg-[#313131]/5 whitespace-nowrap shrink-0"
+            className="rounded-lg border border-ink/20 bg-card px-4 py-2 text-sm font-medium text-ink hover:bg-ink/5 whitespace-nowrap shrink-0"
           >
             {cancelLabel}
           </button>
@@ -79,7 +79,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             type="button"
             onClick={onConfirm}
             disabled={busy}
-            className="rounded-lg bg-[#313131] px-4 py-2 text-sm font-medium text-[#FFFFFF] hover:bg-[#313131]/90 disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="rounded-lg bg-solid px-4 py-2 text-sm font-medium text-white hover:bg-solid/90 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {busy ? 'Salvando...' : confirmLabel}
           </button>

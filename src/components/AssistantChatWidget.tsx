@@ -93,7 +93,7 @@ function renderInlineBold(text: string): React.ReactNode[] {
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-[#313131]">
+        <strong key={idx} className="font-semibold text-ink">
           {part.slice(2, -2)}
         </strong>
       );
@@ -322,14 +322,14 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
           onClick={() => onOpenChange(true)}
           data-testid="assistant-fab"
           aria-label={`Abrir chat com a ${ASSISTANT_NAME} (Assistente do Barreto Flow)`}
-          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2.5 rounded-xl border border-[#DCB14A]/65 bg-[#313131] px-3.5 py-2.5 text-left text-white shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-[#313131]/95 focus:outline-none focus:ring-2 focus:ring-[#DCB14A]"
+          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2.5 rounded-xl border border-gold/65 bg-solid px-3.5 py-2.5 text-left text-white shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-solid/95 focus:outline-none focus:ring-2 focus:ring-gold"
         >
           <DonaAvatar size="sm" decorative />
           <span className="leading-tight">
             <span className="block font-serif text-sm font-bold text-white">
               {ASSISTANT_NAME}
             </span>
-            <span className="block text-[10px] font-medium tracking-wide text-[#DCB14A]">
+            <span className="block text-[10px] font-medium tracking-wide text-gold">
               Assistente Barreto Flow
             </span>
           </span>
@@ -339,7 +339,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
       {/* Lateral Chat Drawer */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-[#313131]/35"
+          className="fixed inset-0 z-50 flex justify-end bg-ink/35"
           onClick={() => onOpenChange(false)}
         >
           <aside
@@ -348,17 +348,17 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
             aria-label={`${ASSISTANT_NAME} — Assistente Operacional e Financeira`}
             data-testid="assistant-drawer"
             onClick={(e) => e.stopPropagation()}
-            className="flex h-full w-full max-w-[440px] flex-col border-l border-[#313131]/15 bg-[#F6F3EC] shadow-2xl"
+            className="flex h-full w-full max-w-[440px] flex-col border-l border-ink/15 bg-sunken shadow-2xl"
           >
             {/* Header */}
-            <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-[#313131] px-5 py-4 text-white">
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-solid px-5 py-4 text-white">
               <div className="flex items-center gap-3 min-w-0">
                 <DonaAvatar size="md" />
                 <div className="min-w-0">
                   <h2 className="font-serif text-base font-bold text-white truncate">
                     {ASSISTANT_NAME}
                   </h2>
-                  <p className="text-[11px] font-medium text-[#DCB14A] truncate">
+                  <p className="text-[11px] font-medium text-gold truncate">
                     Assistente Barreto Flow · Somente Leitura
                   </p>
                 </div>
@@ -372,7 +372,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                     disabled={Boolean(loadingStage)}
                     title="Limpar e reiniciar conversa"
                     aria-label="Limpar e reiniciar conversa com a Dona"
-                    className="inline-flex items-center gap-1 rounded-md border border-white/15 px-2 py-1 text-[11px] font-medium text-[#F6F3EC]/80 hover:border-[#DCB14A]/50 hover:bg-white/10 hover:text-white disabled:opacity-45"
+                    className="inline-flex items-center gap-1 rounded-md border border-white/15 px-2 py-1 text-[11px] font-medium text-onsolid/80 hover:border-gold/50 hover:bg-white/10 hover:text-white disabled:opacity-45"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">Nova conversa</span>
@@ -382,7 +382,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                   type="button"
                   onClick={() => onOpenChange(false)}
                   aria-label="Fechar chat da Dona"
-                  className="rounded-md p-1.5 text-[#F6F3EC]/80 hover:bg-white/10 hover:text-white"
+                  className="rounded-md p-1.5 text-onsolid/80 hover:bg-white/10 hover:text-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -390,16 +390,16 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
             </div>
 
             {/* Context Summary Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#313131]/10 bg-white px-5 py-2 text-[11px] text-[#313131]/70 tabular-nums">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 bg-card px-5 py-2 text-[11px] text-ink/70 tabular-nums">
               <span className="truncate">
                 Sessão:{' '}
-                <strong className="text-[#313131]">{activeViewShortLabel}</strong>
+                <strong className="text-ink">{activeViewShortLabel}</strong>
                 {' · '}
-                <strong className="text-[#313131]">{clients.length}</strong>{' '}
+                <strong className="text-ink">{clients.length}</strong>{' '}
                 cliente(s)
               </span>
               <span className="shrink-0">
-                <strong className="text-[#313131]">{totalDriveFiles}</strong>{' '}
+                <strong className="text-ink">{totalDriveFiles}</strong>{' '}
                 doc(s) no Drive
               </span>
             </div>
@@ -407,29 +407,29 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
             {/* Messages Thread */}
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
               {messages.length === 0 ? (
-                <div className="rounded-xl border border-[#313131]/12 bg-white p-4 space-y-2.5">
+                <div className="rounded-xl border border-ink/12 bg-card p-4 space-y-2.5">
                   <div className="flex items-center gap-3">
                     <DonaAvatar size="lg" />
                     <div className="min-w-0">
-                      <p className="font-serif text-sm font-bold text-[#313131]">
+                      <p className="font-serif text-sm font-bold text-ink">
                         Olá! Sou a {ASSISTANT_NAME}
                       </p>
-                      <p className="text-[11px] font-medium text-[#8D6A14]">
+                      <p className="text-[11px] font-medium text-gold-ink">
                         Assistente executiva do Barreto Flow
                       </p>
                     </div>
                   </div>
-                  <p className="text-xs leading-relaxed text-[#313131]/80">
+                  <p className="text-xs leading-relaxed text-ink/80">
                     Acompanho a carteira carregada nesta sessão — honorários,
                     parcelas em aberto ou atrasadas, vencimentos, metas,
                     auditoria ZapSign e documentos do Google Drive — sempre em{' '}
-                    <strong className="text-[#313131]">modo somente leitura</strong>{' '}
+                    <strong className="text-ink">modo somente leitura</strong>{' '}
                     e sem inventar dados fora do painel.
                   </p>
-                  <p className="text-xs leading-relaxed text-[#313131]/75">
+                  <p className="text-xs leading-relaxed text-ink/75">
                     Escolha uma sugestão rápida abaixo, pergunte sobre qualquer
                     cliente ou clique em{' '}
-                    <strong className="text-[#313131]">Analisar com a Dona</strong>{' '}
+                    <strong className="text-ink">Analisar com a Dona</strong>{' '}
                     em <em>Clientes &amp; Processos</em> para leitura de contratos
                     e decisões.
                   </p>
@@ -445,21 +445,21 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                     <div
                       className={`max-w-[92%] rounded-xl px-4 py-3 text-xs leading-relaxed ${
                         msg.role === 'user'
-                          ? 'bg-[#313131] text-white'
-                          : 'border border-[#313131]/12 bg-white text-[#313131]'
+                          ? 'bg-solid text-white'
+                          : 'border border-ink/12 bg-card text-ink'
                       }`}
                     >
                       {msg.role === 'model' && (
                         <div className="mb-1.5 flex items-center gap-1.5">
                           <DonaAvatar size="xs" decorative />
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#8D6A14]">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-gold-ink">
                             {ASSISTANT_NAME}
                           </p>
                         </div>
                       )}
 
                       {msg.attachedDocument && (
-                        <div className="mb-2 flex items-center gap-1.5 rounded-md border border-[#DCB14A]/45 bg-[#DCB14A]/15 px-2.5 py-1 text-[11px] text-[#FFD559]">
+                        <div className="mb-2 flex items-center gap-1.5 rounded-md border border-gold/45 bg-gold/15 px-2.5 py-1 text-[11px] text-gold-bright">
                           <FileText className="h-3.5 w-3.5 shrink-0" />
                           <span className="truncate">
                             {msg.attachedDocument.fileName}
@@ -474,11 +474,11 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                       </div>
 
                       {msg.role === 'model' && (
-                        <div className="mt-2.5 flex justify-end border-t border-[#313131]/10 pt-2">
+                        <div className="mt-2.5 flex justify-end border-t border-ink/10 pt-2">
                           <button
                             type="button"
                             onClick={() => handleCopyReply(msg.id, msg.text)}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#313131]/65 hover:text-[#313131]"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-ink/65 hover:text-ink"
                           >
                             {copiedId === msg.id ? (
                               <>
@@ -487,7 +487,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                               </>
                             ) : (
                               <>
-                                <Copy className="h-3 w-3 text-[#8D6A14]" />
+                                <Copy className="h-3 w-3 text-gold-ink" />
                                 Copiar resposta
                               </>
                             )}
@@ -501,8 +501,8 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
 
               {loadingStage && (
                 <div className="flex items-start" role="status" aria-live="polite">
-                  <div className="inline-flex items-center gap-2 rounded-xl border border-[#DCB14A]/50 bg-white px-4 py-2.5 text-xs text-[#313131]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#8D6A14]" />
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-gold/50 bg-card px-4 py-2.5 text-xs text-ink">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-gold-ink" />
                     <span>
                       {loadingStage === 'reading_drive'
                         ? `${ASSISTANT_NAME} está lendo o documento no Google Drive...`
@@ -536,9 +536,9 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
             </div>
 
             {/* Quick Action Shortcuts */}
-            <div className="border-t border-[#313131]/10 bg-white/85 px-4 py-2.5">
+            <div className="border-t border-ink/10 bg-card/85 px-4 py-2.5">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#313131]/55">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-ink/55">
                   Sugestões rápidas
                 </p>
                 {messages.length > 0 && (
@@ -546,7 +546,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                     type="button"
                     onClick={() => setShowQuickActions((prev) => !prev)}
                     aria-expanded={showQuickActions}
-                    className="inline-flex items-center gap-1 text-[10px] font-medium text-[#8D6A14] hover:text-[#313131]"
+                    className="inline-flex items-center gap-1 text-[10px] font-medium text-gold-ink hover:text-ink"
                   >
                     <span>{showQuickActions ? 'Ocultar' : 'Mostrar'}</span>
                     {showQuickActions ? (
@@ -566,9 +566,9 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                       type="button"
                       disabled={Boolean(loadingStage)}
                       onClick={() => void sendMessageToAssistant(action.prompt)}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#313131]/20 bg-[#F6F3EC] px-2.5 py-1.5 text-[11px] font-medium text-[#313131] hover:border-[#DCB14A] hover:bg-white disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-md border border-ink/20 bg-sunken px-2.5 py-1.5 text-[11px] font-medium text-ink hover:border-gold hover:bg-card disabled:opacity-50"
                     >
-                      <MessageSquare className="h-3 w-3 text-[#8D6A14] shrink-0" />
+                      <MessageSquare className="h-3 w-3 text-gold-ink shrink-0" />
                       <span>{action.label}</span>
                     </button>
                   ))}
@@ -579,7 +579,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
             {/* Composer */}
             <form
               onSubmit={handleSubmit}
-              className="border-t border-[#313131]/10 bg-white p-3"
+              className="border-t border-ink/10 bg-card p-3"
             >
               <div className="flex items-end gap-2">
                 <textarea
@@ -598,13 +598,13 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                   }}
                   placeholder={`Pergunte à ${ASSISTANT_NAME} sobre honorários, parcelas, vencimentos ou documentos...`}
                   aria-label={`Mensagem para a ${ASSISTANT_NAME}`}
-                  className="flex-1 resize-none rounded-lg border border-[#313131]/20 bg-[#F6F3EC] px-3 py-2 text-xs text-[#313131] placeholder:text-[#313131]/45 focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+                  className="flex-1 resize-none rounded-lg border border-ink/20 bg-sunken px-3 py-2 text-xs text-ink placeholder:text-ink/45 focus:border-gold focus:bg-card focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!inputValue.trim() || Boolean(loadingStage)}
                   aria-label={`Enviar mensagem para a ${ASSISTANT_NAME}`}
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#313131] text-[#FFD559] hover:bg-[#313131]/90 disabled:opacity-45"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-solid text-gold-bright hover:bg-solid/90 disabled:opacity-45"
                 >
                   <Send className="h-4 w-4" />
                 </button>

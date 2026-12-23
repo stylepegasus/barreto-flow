@@ -195,12 +195,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between border-b border-[#313131]/12 pb-5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between border-b border-ink/12 pb-5">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-[#313131]">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-ink">
             Clientes & Processos
           </h1>
-          <p className="mt-1.5 text-sm text-[#313131]/70">
+          <p className="mt-1.5 text-sm text-ink/70">
             Acompanhe a etapa no Google Drive, valores contratados e parcelas de
             cada cliente.
           </p>
@@ -212,10 +212,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               onClick={onRefreshZapSign}
               disabled={zapSignState?.loading}
               data-testid="zapsign-refresh-btn"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#313131]/18 bg-white px-3 py-1.5 text-xs font-medium text-[#313131] hover:border-[#DCB14A] hover:bg-[#F6F3EC] disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-ink/18 bg-card px-3 py-1.5 text-xs font-medium text-ink hover:border-gold hover:bg-sunken disabled:opacity-50 whitespace-nowrap"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 text-[#8D6A14] ${
+                className={`h-3.5 w-3.5 text-gold-ink ${
                   zapSignState?.loading ? 'animate-spin' : ''
                 }`}
               />
@@ -228,7 +228,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               </span>
             </button>
           )}
-          <p className="text-xs font-medium text-[#313131]/65 tabular-nums whitespace-nowrap">
+          <p className="text-xs font-medium text-ink/65 tabular-nums whitespace-nowrap">
             Exibindo {filtered.length} de{' '}
             {showCanceled ? clients.length : activeClientsCount}{' '}
             {showCanceled ? 'clientes' : 'clientes ativos'}
@@ -240,19 +240,19 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       {auditItems.length > 0 && (
         <div
           data-testid="zapsign-unmatched-banner"
-          className="rounded-xl border border-[#DCB14A] bg-white p-4 space-y-3"
+          className="rounded-xl border border-gold bg-card p-4 space-y-3"
         >
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
-              <FileSignature className="mt-0.5 h-4 w-4 text-[#8D6A14] shrink-0" />
+              <FileSignature className="mt-0.5 h-4 w-4 text-gold-ink shrink-0" />
               <div>
-                <h2 className="font-serif text-sm font-bold text-[#313131]">
+                <h2 className="font-serif text-sm font-bold text-ink">
                   {auditItems.length}{' '}
                   {auditItems.length === 1
                     ? 'contrato assinado no ZapSign sem cadastro na planilha'
                     : 'contratos assinados no ZapSign sem cadastro na planilha'}
                 </h2>
-                <p className="mt-0.5 text-xs text-[#313131]/70">
+                <p className="mt-0.5 text-xs text-ink/70">
                   Coligação soberana Planilha × Google Drive (&ldquo;Clientes
                   Tráfego Pago&rdquo;) × Google Calendar × ZapSign (deduplicado
                   por cliente, somente status Assinado, excluindo pastas ZZ -
@@ -270,7 +270,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               onClick={() => setZapSignExpanded((prev) => !prev)}
               aria-expanded={zapSignExpanded}
               data-testid="zapsign-toggle-list-btn"
-              className="inline-flex items-center gap-1.5 self-start sm:self-center rounded-lg border border-[#313131]/20 bg-[#F6F3EC] px-3 py-1.5 text-xs font-medium text-[#313131] hover:border-[#DCB14A] hover:bg-white whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 self-start sm:self-center rounded-lg border border-ink/20 bg-sunken px-3 py-1.5 text-xs font-medium text-ink hover:border-gold hover:bg-card whitespace-nowrap shrink-0"
             >
               <span>
                 {zapSignExpanded
@@ -278,15 +278,15 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   : `Ver lista (${auditItems.length})`}
               </span>
               {zapSignExpanded ? (
-                <ChevronUp className="h-3.5 w-3.5 text-[#8D6A14]" />
+                <ChevronUp className="h-3.5 w-3.5 text-gold-ink" />
               ) : (
-                <ChevronDown className="h-3.5 w-3.5 text-[#8D6A14]" />
+                <ChevronDown className="h-3.5 w-3.5 text-gold-ink" />
               )}
             </button>
           </div>
 
           {zapSignExpanded && (
-            <ul className="max-h-80 overflow-y-auto divide-y divide-[#313131]/10 rounded-lg border border-[#313131]/10 bg-[#F6F3EC]/60">
+            <ul className="max-h-80 overflow-y-auto divide-y divide-ink/10 rounded-lg border border-ink/10 bg-sunken/60">
               {auditItems.map((item) => {
                 const doc = item.doc;
                 const signedDateLabel = formatZapSignDateBR(doc.signedAt);
@@ -301,26 +301,26 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-semibold text-[#313131]">
+                        <p className="font-semibold text-ink">
                           {cleanName}
                         </p>
                         {cpfLabel && (
-                          <span className="text-[10px] text-[#313131]/65 tabular-nums">
+                          <span className="text-[10px] text-ink/65 tabular-nums">
                             CPF {cpfLabel}
                           </span>
                         )}
                         {phoneLabel && (
-                          <span className="text-[10px] text-[#313131]/65 tabular-nums">
+                          <span className="text-[10px] text-ink/65 tabular-nums">
                             · {phoneLabel}
                           </span>
                         )}
                         {signedDateLabel && (
-                          <span className="text-[10px] text-[#313131]/65 tabular-nums">
+                          <span className="text-[10px] text-ink/65 tabular-nums">
                             · Assinado em {signedDateLabel}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-[#313131]/65 truncate">
+                      <p className="text-[11px] text-ink/65 truncate">
                         Documento: {doc.name}
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
@@ -330,14 +330,14 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             href={safeExternalHttpsUrl(item.driveFolder.urlPasta)!}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded border border-[#DCB14A]/70 bg-white px-2 py-0.5 text-[10px] font-medium text-[#313131] hover:border-[#8D6A14]"
+                            className="inline-flex items-center gap-1 rounded border border-gold/70 bg-card px-2 py-0.5 text-[10px] font-medium text-ink hover:border-gold-ink"
                           >
-                            <FolderOpen className="h-3 w-3 text-[#8D6A14]" />
+                            <FolderOpen className="h-3 w-3 text-gold-ink" />
                             Pasta Drive encontrada ({item.driveFolder.etapa})
                             <ExternalLink className="h-2.5 w-2.5 opacity-60" />
                           </a>
                         ) : (
-                          <span className="inline-flex items-center rounded border border-[#313131]/15 bg-white/70 px-2 py-0.5 text-[10px] text-[#313131]/60">
+                          <span className="inline-flex items-center rounded border border-ink/15 bg-card/70 px-2 py-0.5 text-[10px] text-ink/60">
                             Sem pasta no Drive
                           </span>
                         )}
@@ -357,7 +357,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onPrefillZapSignItem(item)}
-                          className="inline-flex items-center gap-1 rounded-md bg-[#313131] px-2.5 py-1 text-[11px] font-medium text-[#FFD559] hover:bg-[#313131]/90 whitespace-nowrap"
+                          className="inline-flex items-center gap-1 rounded-md bg-solid px-2.5 py-1 text-[11px] font-medium text-gold-bright hover:bg-solid/90 whitespace-nowrap"
                         >
                           <UserPlus className="h-3 w-3" />
                           Pré-preencher cadastro
@@ -368,7 +368,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           href={safeExternalHttpsUrl(doc.signedFileUrl)!}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-md border border-[#313131]/20 bg-white px-2.5 py-1 text-[11px] font-medium text-[#8D6A14] hover:border-[#DCB14A] whitespace-nowrap"
+                          className="inline-flex items-center gap-1 rounded-md border border-ink/20 bg-card px-2.5 py-1 text-[11px] font-medium text-gold-ink hover:border-gold whitespace-nowrap"
                         >
                           Ver PDF
                           <ExternalLink className="h-3 w-3" />
@@ -387,16 +387,16 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       {hasIntegrityAlerts && (
         <div
           data-testid="clients-integrity-banner"
-          className="rounded-xl border border-[#313131]/18 bg-white px-4 py-3 text-xs text-[#313131] space-y-3"
+          className="rounded-xl border border-ink/18 bg-card px-4 py-3 text-xs text-ink space-y-3"
         >
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
-              <ShieldAlert className="mt-0.5 h-4 w-4 text-[#8D6A14] shrink-0" />
+              <ShieldAlert className="mt-0.5 h-4 w-4 text-gold-ink shrink-0" />
               <div>
-                <p className="font-semibold text-[#313131]">
+                <p className="font-semibold text-ink">
                   Integridade da sincronização (Planilha SSOT × Drive × Calendar)
                 </p>
-                <p className="mt-0.5 text-[#313131]/70">
+                <p className="mt-0.5 text-ink/70">
                   {[
                     clientsWithWarningsCount > 0
                       ? `${clientsWithWarningsCount} ${
@@ -428,8 +428,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   data-testid="clients-filter-warnings-btn"
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                     onlyWithWarnings
-                      ? 'border-[#DCB14A] bg-[#313131] text-[#FFD559]'
-                      : 'border-[#313131]/20 bg-[#F6F3EC] text-[#313131] hover:border-[#DCB14A] hover:bg-white'
+                      ? 'border-gold bg-solid text-gold-bright'
+                      : 'border-ink/20 bg-sunken text-ink hover:border-gold hover:bg-card'
                   }`}
                 >
                   {onlyWithWarnings
@@ -443,7 +443,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   onClick={() => setIntegrityExpanded((prev) => !prev)}
                   aria-expanded={integrityExpanded}
                   data-testid="clients-parse-issues-toggle-btn"
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#313131]/20 bg-white px-2.5 py-1.5 text-xs font-medium text-[#313131] hover:border-[#DCB14A] whitespace-nowrap"
+                  className="inline-flex items-center gap-1 rounded-lg border border-ink/20 bg-card px-2.5 py-1.5 text-xs font-medium text-ink hover:border-gold whitespace-nowrap"
                 >
                   <span>
                     {integrityExpanded
@@ -451,9 +451,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       : `Erros de célula (${effectiveParseIssues.length})`}
                   </span>
                   {integrityExpanded ? (
-                    <ChevronUp className="h-3.5 w-3.5 text-[#8D6A14]" />
+                    <ChevronUp className="h-3.5 w-3.5 text-gold-ink" />
                   ) : (
-                    <ChevronDown className="h-3.5 w-3.5 text-[#8D6A14]" />
+                    <ChevronDown className="h-3.5 w-3.5 text-gold-ink" />
                   )}
                 </button>
               )}
@@ -461,19 +461,19 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           </div>
 
           {integrityExpanded && effectiveParseIssues.length > 0 && (
-            <ul className="max-h-52 overflow-y-auto divide-y divide-[#313131]/10 rounded-lg border border-[#313131]/10 bg-[#F6F3EC]/60">
+            <ul className="max-h-52 overflow-y-auto divide-y divide-ink/10 rounded-lg border border-ink/10 bg-sunken/60">
               {effectiveParseIssues.slice(0, 30).map((issue, idx) => (
                 <li
                   key={`${issue.rowId}-${issue.field}-${idx}`}
                   className="flex flex-col gap-1 px-3 py-2 text-[11px] sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <span className="font-medium text-[#313131]">
+                  <span className="font-medium text-ink">
                     {issue.clientName}{' '}
-                    <span className="font-normal text-[#313131]/60">
+                    <span className="font-normal text-ink/60">
                       ({issue.scope} · campo "{issue.field}")
                     </span>
                   </span>
-                  <span className="text-[#313131]/75 tabular-nums">
+                  <span className="text-ink/75 tabular-nums">
                     Valor "{issue.rawValue || 'vazio'}" — {issue.reason}
                   </span>
                 </li>
@@ -484,24 +484,24 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       )}
 
       {/* Filters Toolbar */}
-      <div className="rounded-xl border border-[#313131]/12 bg-white p-4">
+      <div className="rounded-xl border border-ink/12 bg-card p-4">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
           <div className="md:col-span-5">
             <label
               htmlFor="client-search-input"
-              className="block text-xs font-medium text-[#313131]/80"
+              className="block text-xs font-medium text-ink/80"
             >
               Buscar por nome ou assunto
             </label>
             <div className="relative mt-1.5">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#313131]/45" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink/45" />
               <input
                 id="client-search-input"
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Ex.: Mariana, Divórcio, Pensão..."
-                className="w-full rounded-lg border border-[#313131]/18 bg-[#F6F3EC] py-2 pl-9 pr-3 text-sm text-[#313131] placeholder:text-[#313131]/45 focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+                className="w-full rounded-lg border border-ink/18 bg-sunken py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink/45 focus:border-gold focus:bg-card focus:outline-none"
               />
             </div>
           </div>
@@ -509,7 +509,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           <div className="md:col-span-4">
             <label
               htmlFor="stage-filter-select"
-              className="block text-xs font-medium text-[#313131]/80"
+              className="block text-xs font-medium text-ink/80"
             >
               Etapa no Google Drive
             </label>
@@ -519,7 +519,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               onChange={(e) =>
                 setStageFilter(e.target.value as DriveStage | 'Todas')
               }
-              className="mt-1.5 w-full rounded-lg border border-[#313131]/18 bg-[#F6F3EC] px-3 py-2 text-sm text-[#313131] focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+              className="mt-1.5 w-full rounded-lg border border-ink/18 bg-sunken px-3 py-2 text-sm text-ink focus:border-gold focus:bg-card focus:outline-none"
             >
               <option value="Todas">Todas as etapas</option>
               {DRIVE_STAGES.map((stage) => (
@@ -533,7 +533,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           <div className="md:col-span-3">
             <label
               htmlFor="modality-filter-select"
-              className="block text-xs font-medium text-[#313131]/80"
+              className="block text-xs font-medium text-ink/80"
             >
               Modalidade
             </label>
@@ -543,7 +543,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               onChange={(e) =>
                 setModalityFilter(e.target.value as PaymentModality | 'Todas')
               }
-              className="mt-1.5 w-full rounded-lg border border-[#313131]/18 bg-[#F6F3EC] px-3 py-2 text-sm text-[#313131] focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+              className="mt-1.5 w-full rounded-lg border border-ink/18 bg-sunken px-3 py-2 text-sm text-ink focus:border-gold focus:bg-card focus:outline-none"
             >
               <option value="Todas">Todas</option>
               {PAYMENT_MODALITIES.map((mod) => (
@@ -556,17 +556,17 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         </div>
 
         {canceledCount > 0 && (
-          <div className="mt-3 flex items-center justify-between border-t border-[#313131]/10 pt-3 text-xs text-[#313131]/70">
+          <div className="mt-3 flex items-center justify-between border-t border-ink/10 pt-3 text-xs text-ink/70">
             <span>
               Clientes cancelados/desistentes ficam ocultos por padrão para manter a carteira ativa limpa.
             </span>
-            <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-[#313131] whitespace-nowrap shrink-0 ml-3">
+            <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-ink whitespace-nowrap shrink-0 ml-3">
               <input
                 type="checkbox"
                 checked={showCanceled}
                 onChange={(e) => setShowCanceled(e.target.checked)}
                 data-testid="toggle-show-canceled"
-                className="h-3.5 w-3.5 rounded border-[#313131]/30 accent-[#313131]"
+                className="h-3.5 w-3.5 rounded border-ink/30 accent-ink"
               />
               <span>Mostrar cancelados ({canceledCount})</span>
             </label>
@@ -576,11 +576,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
       {/* Clients List */}
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-[#313131]/12 bg-white p-12 text-center">
-          <p className="font-serif text-lg font-bold text-[#313131]">
+        <div className="rounded-xl border border-ink/12 bg-card p-12 text-center">
+          <p className="font-serif text-lg font-bold text-ink">
             Nenhum cliente encontrado
           </p>
-          <p className="mt-1.5 text-sm text-[#313131]/65">
+          <p className="mt-1.5 text-sm text-ink/65">
             Ajuste os filtros de etapa, modalidade ou limpe o campo de busca.
           </p>
           <button
@@ -591,7 +591,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               setModalityFilter('Todas');
               setOnlyWithWarnings(false);
             }}
-            className="mt-4 rounded-lg border border-[#313131]/20 bg-white px-4 py-2 text-xs font-medium text-[#313131] hover:bg-[#313131]/5"
+            className="mt-4 rounded-lg border border-ink/20 bg-card px-4 py-2 text-xs font-medium text-ink hover:bg-ink/5"
           >
             Limpar filtros
           </button>
@@ -624,12 +624,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             );
             const situacaoColor =
               totals.situacao === 'Cancelado'
-                ? 'text-[#313131]/55'
+                ? 'text-ink/55'
                 : totals.situacao === 'Com atraso'
                   ? 'text-red-700'
                   : totals.situacao === 'Quitado'
                     ? 'text-emerald-700'
-                    : 'text-[#8D6A14]';
+                    : 'text-gold-ink';
             const safeDriveFolderHref = safeExternalHttpsUrl(
               client.driveFolderUrl
             );
@@ -640,14 +640,14 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             return (
               <div
                 key={client.id}
-                className="rounded-xl border border-[#313131]/12 bg-white overflow-hidden"
+                className="rounded-xl border border-ink/12 bg-card overflow-hidden"
               >
                 <div className="p-5">
-                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+                  <div className="flex flex-col gap-4 2xl:flex-row 2xl:items-center 2xl:justify-between 2xl:gap-6">
                     {/* Client Info */}
                     <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <h2 className="font-serif text-base font-bold text-[#313131]">
+                        <h2 className="font-serif text-base font-bold text-ink">
                           {client.fullName}
                         </h2>
                         <span className={`text-xs font-semibold ${situacaoColor}`}>
@@ -655,7 +655,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         </span>
                       </div>
                       <p
-                        className="text-xs text-[#313131]/70 truncate"
+                        className="text-xs text-ink/70 truncate"
                         title={`${client.caseType}${client.processNumber ? ` · Processo ${client.processNumber}` : ''}`}
                       >
                         {client.caseType}
@@ -663,7 +663,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           ? ` · Processo ${client.processNumber}`
                           : ''}
                       </p>
-                      <p className="text-xs text-[#313131]/60">
+                      <p className="text-xs text-ink/60">
                         {client.driveStage} · {client.modality}
                       </p>
                       {latestZapSignDoc && (
@@ -672,7 +672,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-emerald-800 tabular-nums"
                         >
                           <span className="inline-flex items-center gap-1">
-                            <FileSignature className="h-3.5 w-3.5 text-[#8D6A14]" />
+                            <FileSignature className="h-3.5 w-3.5 text-gold-ink" />
                             Assinado no ZapSign
                             {formatZapSignDateBR(latestZapSignDoc.signedAt)
                               ? ` · ${formatZapSignDateBR(latestZapSignDoc.signedAt)}`
@@ -683,7 +683,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               href={safeZapSignPdfHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#8D6A14] hover:underline"
+                              className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-gold-ink hover:underline"
                             >
                               Contrato PDF
                               <ExternalLink className="h-3 w-3" />
@@ -738,17 +738,17 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     </div>
 
                     {/* Financial Summary */}
-                    <div className="grid grid-cols-3 gap-4 border-t border-[#313131]/10 pt-3 lg:w-[348px] lg:shrink-0 lg:border-t-0 lg:pt-0">
+                    <div className="grid grid-cols-3 gap-4 border-t border-ink/10 pt-3 2xl:w-[348px] 2xl:shrink-0 2xl:border-t-0 2xl:pt-0">
                       <div>
-                        <p className="text-[11px] text-[#313131]/60 whitespace-nowrap">
+                        <p className="text-[11px] text-ink/60 whitespace-nowrap">
                           Total contratado
                         </p>
-                        <p className="mt-0.5 text-sm font-semibold text-[#313131] tabular-nums whitespace-nowrap">
+                        <p className="mt-0.5 text-sm font-semibold text-ink tabular-nums whitespace-nowrap">
                           {formatCurrencyBRL(totals.totalContratado)}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[11px] text-[#313131]/60 whitespace-nowrap">
+                        <p className="text-[11px] text-ink/60 whitespace-nowrap">
                           Total pago
                         </p>
                         <p className="mt-0.5 text-sm font-semibold text-emerald-800 tabular-nums whitespace-nowrap">
@@ -756,10 +756,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         </p>
                       </div>
                       <div>
-                        <p className="text-[11px] text-[#313131]/60 whitespace-nowrap">
+                        <p className="text-[11px] text-ink/60 whitespace-nowrap">
                           Saldo restante
                         </p>
-                        <p className="mt-0.5 text-sm font-semibold text-[#313131] tabular-nums whitespace-nowrap">
+                        <p className="mt-0.5 text-sm font-semibold text-ink tabular-nums whitespace-nowrap">
                           {formatCurrencyBRL(totals.saldoRestante)}
                         </p>
                       </div>
@@ -772,9 +772,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           href={safeDriveFolderHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#313131]/20 bg-white px-3 py-2 text-xs font-medium text-[#313131] hover:bg-[#F6F3EC] whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-ink/20 bg-card px-3 py-2 text-xs font-medium text-ink hover:bg-sunken whitespace-nowrap shrink-0"
                         >
-                          <FolderOpen className="h-3.5 w-3.5 text-[#8D6A14]" />
+                          <FolderOpen className="h-3.5 w-3.5 text-gold-ink" />
                           Pasta no Drive
                           <ExternalLink className="h-3 w-3 opacity-60" />
                         </a>
@@ -786,16 +786,16 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         aria-label={`${isDocsExpanded ? 'Ocultar' : 'Ver'} documentos no Drive de ${client.fullName}`}
                         className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                           isDocsExpanded
-                            ? 'border-[#DCB14A] bg-[#F6F3EC] text-[#313131]'
-                            : 'border-[#313131]/20 bg-white text-[#313131] hover:bg-[#F6F3EC]'
+                            ? 'border-gold bg-sunken text-ink'
+                            : 'border-ink/20 bg-card text-ink hover:bg-sunken'
                         }`}
                       >
-                        <FileText className="h-3.5 w-3.5 text-[#8D6A14]" />
+                        <FileText className="h-3.5 w-3.5 text-gold-ink" />
                         <span>Documentos no Drive ({driveFiles.length})</span>
                         {isDocsExpanded ? (
-                          <ChevronUp className="h-3.5 w-3.5 text-[#8D6A14]" />
+                          <ChevronUp className="h-3.5 w-3.5 text-gold-ink" />
                         ) : (
-                          <ChevronDown className="h-3.5 w-3.5 text-[#8D6A14]" />
+                          <ChevronDown className="h-3.5 w-3.5 text-gold-ink" />
                         )}
                       </button>
                       <button
@@ -803,16 +803,16 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         onClick={() => toggleExpand(client.id)}
                         aria-expanded={isExpanded}
                         aria-label={`${isExpanded ? 'Ocultar' : 'Ver'} parcelas de ${client.fullName}`}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#313131] px-3 py-2 text-xs font-medium text-[#FFFFFF] hover:bg-[#313131]/90 whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-solid px-3 py-2 text-xs font-medium text-white hover:bg-solid/90 whitespace-nowrap shrink-0"
                       >
                         <span>
                           Parcelas ({totals.paidCount}/
                           {totals.totalInstallmentsCount})
                         </span>
                         {isExpanded ? (
-                          <ChevronUp className="h-3.5 w-3.5 text-[#FFD559]" />
+                          <ChevronUp className="h-3.5 w-3.5 text-gold-bright" />
                         ) : (
-                          <ChevronDown className="h-3.5 w-3.5 text-[#FFD559]" />
+                          <ChevronDown className="h-3.5 w-3.5 text-gold-bright" />
                         )}
                       </button>
                     </div>
@@ -822,24 +822,24 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 {/* Expanded Drive Documents */}
                 {isDocsExpanded && (
                   <div
-                    className="border-t border-[#313131]/12 bg-[#F6F3EC]/85 px-5 py-4"
+                    className="border-t border-ink/12 bg-sunken/85 px-5 py-4"
                     data-testid={`client-drive-docs-${client.id}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                      <h3 className="font-serif text-sm font-bold text-[#313131]">
+                      <h3 className="font-serif text-sm font-bold text-ink">
                         Documentos no Drive ({driveFiles.length})
                       </h3>
-                      <span className="text-[11px] text-[#313131]/65">
+                      <span className="text-[11px] text-ink/65">
                         Leitura direta sob demanda · Somente Leitura
                       </span>
                     </div>
 
                     {driveFiles.length === 0 ? (
-                      <p className="text-xs text-[#313131]/65 py-1.5">
+                      <p className="text-xs text-ink/65 py-1.5">
                         Nenhum arquivo listado dentro desta pasta do Google Drive.
                       </p>
                     ) : (
-                      <ul className="divide-y divide-[#313131]/10 rounded-lg border border-[#313131]/12 bg-white">
+                      <ul className="divide-y divide-ink/10 rounded-lg border border-ink/12 bg-card">
                         {driveFiles.map((file) => {
                           const updatedLabel = formatDriveUpdatedDate(
                             file.atualizadoEm
@@ -850,15 +850,15 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
                             >
                               <div className="flex items-start gap-2.5 min-w-0">
-                                <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#8D6A14]" />
+                                <FileText className="mt-0.5 h-4 w-4 shrink-0 text-gold-ink" />
                                 <div className="min-w-0">
                                   <p
-                                    className="text-xs font-semibold text-[#313131] truncate"
+                                    className="text-xs font-semibold text-ink truncate"
                                     title={file.nome}
                                   >
                                     {file.nome}
                                   </p>
-                                  <p className="mt-0.5 text-[11px] text-[#313131]/60 tabular-nums">
+                                  <p className="mt-0.5 text-[11px] text-ink/60 tabular-nums">
                                     {formatDriveMimeLabel(file.mimeType)}
                                     {updatedLabel
                                       ? ` · Atualizado em ${updatedLabel}`
@@ -873,7 +873,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     href={safeExternalHttpsUrl(file.url)!}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 rounded-md border border-[#313131]/20 bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#313131] hover:bg-[#F6F3EC] whitespace-nowrap"
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-ink/20 bg-card px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-sunken whitespace-nowrap"
                                   >
                                     Abrir no Drive
                                     <ExternalLink className="h-3 w-3 opacity-60" />
@@ -883,7 +883,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                   type="button"
                                   onClick={() => onAnalyzeDocument(client, file)}
                                   aria-label={`Analisar ${file.nome} com a Dona`}
-                                  className="inline-flex items-center gap-1.5 rounded-md bg-[#313131] px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-[#313131]/90 whitespace-nowrap"
+                                  className="inline-flex items-center gap-1.5 rounded-md bg-solid px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-solid/90 whitespace-nowrap"
                                 >
                                   <DonaAvatar size="xs" decorative />
                                   Analisar com a Dona
@@ -899,15 +899,15 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
                 {/* Expanded Installment Schedule */}
                 {isExpanded && (
-                  <div className="border-t border-[#313131]/12 bg-[#F6F3EC] px-5 py-4">
+                  <div className="border-t border-ink/12 bg-sunken px-5 py-4">
                     {client.notes && (
-                      <p className="mb-3 text-xs text-[#313131]/70">
+                      <p className="mb-3 text-xs text-ink/70">
                         Observação: {client.notes}
                       </p>
                     )}
 
                     {client.installments.length === 0 ? (
-                      <p className="text-xs text-[#313131]/65 py-2">
+                      <p className="text-xs text-ink/65 py-2">
                         Contrato vinculado exclusivamente ao êxito final do processo
                         (30%), sem parcelas mensais cadastradas.
                       </p>
@@ -915,7 +915,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead>
-                            <tr className="border-b border-[#313131]/12 text-[#313131]/60">
+                            <tr className="border-b border-ink/12 text-ink/60">
                               <th className="py-2 pr-4 font-medium">Parcela</th>
                               <th className="py-2 pr-4 font-medium">
                                 Vencimento
@@ -927,7 +927,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               </th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#313131]/10">
+                          <tbody className="divide-y divide-ink/10">
                             {client.installments.map((inst) => {
                               const status = computeInstallmentStatus(
                                 inst,
@@ -944,11 +944,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
                               return (
                                 <tr key={inst.id}>
-                                  <td className="py-2.5 pr-4 font-medium text-[#313131] tabular-nums">
+                                  <td className="py-2.5 pr-4 font-medium text-ink tabular-nums">
                                     {inst.installmentNumber}/
                                     {inst.totalInstallments}
                                   </td>
-                                  <td className="py-2.5 pr-4 text-[#313131]/80 tabular-nums">
+                                  <td className="py-2.5 pr-4 text-ink/80 tabular-nums">
                                     <span>{formatDateBR(inst.dueDate)}</span>
                                     {missingCalendarInstallmentIds.has(
                                       inst.id
@@ -962,14 +962,14 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       </span>
                                     )}
                                   </td>
-                                  <td className="py-2.5 pr-4 font-medium text-[#313131] tabular-nums">
+                                  <td className="py-2.5 pr-4 font-medium text-ink tabular-nums">
                                     <span>
                                       {formatCurrencyBRL(
                                         getInstallmentDisplayAmount(inst)
                                       )}
                                     </span>
                                     {isPartialInstallment(inst) && (
-                                      <span className="ml-1.5 text-[10px] font-medium text-[#8D6A14]">
+                                      <span className="ml-1.5 text-[10px] font-medium text-gold-ink">
                                         (parcial de {formatCurrencyBRL(inst.amount)})
                                       </span>
                                     )}
@@ -981,13 +981,13 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                           ? 'text-emerald-700'
                                           : status === 'Atrasada'
                                             ? 'text-red-700'
-                                            : 'text-[#8D6A14]'
+                                            : 'text-gold-ink'
                                       }`}
                                     >
                                       {status}
                                     </span>
                                     {inst.paidDate && (
-                                      <span className="ml-1.5 text-[#313131]/55 tabular-nums">
+                                      <span className="ml-1.5 text-ink/55 tabular-nums">
                                         ({formatDateBR(inst.paidDate)})
                                       </span>
                                     )}
@@ -1000,7 +1000,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                           onClick={() =>
                                             onQuitarParcela(enriched)
                                           }
-                                          className="inline-flex items-center gap-1 rounded border border-[#313131]/20 bg-white px-2.5 py-1 text-[11px] font-medium text-[#313131] hover:bg-[#313131] hover:text-white whitespace-nowrap shrink-0"
+                                          className="inline-flex items-center gap-1 rounded border border-ink/20 bg-card px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-solid hover:text-white whitespace-nowrap shrink-0"
                                         >
                                           <CheckCircle2 className="h-3 w-3" />
                                           Quitar
@@ -1008,14 +1008,14 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                         <button
                                           type="button"
                                           onClick={() => onAlterarData(enriched)}
-                                          className="inline-flex items-center gap-1 rounded border border-[#313131]/20 bg-white px-2.5 py-1 text-[11px] font-medium text-[#313131] hover:bg-[#313131]/5 whitespace-nowrap shrink-0"
+                                          className="inline-flex items-center gap-1 rounded border border-ink/20 bg-card px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-ink/5 whitespace-nowrap shrink-0"
                                         >
                                           <CalendarClock className="h-3 w-3" />
                                           Alterar Data
                                         </button>
                                       </div>
                                     ) : (
-                                      <span className="text-[11px] text-[#313131]/50">
+                                      <span className="text-[11px] text-ink/50">
                                         Concluída
                                       </span>
                                     )}

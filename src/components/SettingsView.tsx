@@ -44,7 +44,7 @@ interface SettingsViewProps {
   onSelectSheetTab: (tabTitle: string) => void;
   onToggleReadOnlyMode: (readOnly: boolean) => void;
   onSyncAppsScript: () => Promise<void>;
-  onResetDemo: () => void;
+  onResetDemo?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -87,11 +87,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <div className="space-y-8 max-w-4xl">
       {/* Header */}
-      <div className="border-b border-[#313131]/12 pb-5">
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-[#313131]">
+      <div className="border-b border-ink/12 pb-5">
+        <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-ink">
           Configurações & Conexão Google
         </h1>
-        <p className="mt-1.5 text-sm text-[#313131]/70">
+        <p className="mt-1.5 text-sm text-ink/70">
           Conecte sua conta Google para ler a estrutura da planilha e das pastas
           no Drive em modo Somente Leitura e carregar os dados no painel.
         </p>
@@ -114,21 +114,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {runtimeStatus && (
         <section
           data-testid="gcp-runtime-status-card"
-          className="rounded-xl border border-[#313131]/12 bg-white p-5 space-y-4"
+          className="rounded-xl border border-ink/12 bg-card p-5 space-y-4"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
-              <div className="rounded-lg bg-[#F6F3EC] p-2.5 text-[#8D6A14] shrink-0">
+              <div className="rounded-lg bg-sunken p-2.5 text-gold-ink shrink-0">
                 <Cloud className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="font-serif text-base font-bold text-[#313131]">
+                <h2 className="font-serif text-base font-bold text-ink">
                   Infraestrutura Google Cloud &amp; Motor de Leitura
                 </h2>
-                <p className="mt-0.5 text-xs text-[#313131]/70">
+                <p className="mt-0.5 text-xs text-ink/70">
                   Serviço <code className="font-semibold">{runtimeStatus.service}</code> · Revisão{' '}
                   <code>{runtimeStatus.revision}</code> · Motor ativo:{' '}
-                  <strong className="text-[#313131]">
+                  <strong className="text-ink">
                     {runtimeStatus.syncEngine === 'google_cloud_native'
                       ? 'Google Cloud APIs Nativas (Sheets v4 + Drive v3)'
                       : runtimeStatus.syncEngine === 'apps_script_v2'
@@ -143,10 +143,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="button"
                 onClick={onRefreshRuntimeStatus}
                 disabled={isLoadingRuntimeStatus}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#313131]/20 bg-[#F6F3EC] px-3 py-1.5 text-xs font-medium text-[#313131] hover:border-[#DCB14A] hover:bg-white disabled:opacity-50 whitespace-nowrap shrink-0 self-start sm:self-center"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-ink/20 bg-sunken px-3 py-1.5 text-xs font-medium text-ink hover:border-gold hover:bg-card disabled:opacity-50 whitespace-nowrap shrink-0 self-start sm:self-center"
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 text-[#8D6A14] ${
+                  className={`h-3.5 w-3.5 text-gold-ink ${
                     isLoadingRuntimeStatus ? 'animate-spin' : ''
                   }`}
                 />
@@ -156,9 +156,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 text-xs">
-            <div className="rounded-lg bg-[#F6F3EC] px-3 py-2">
-              <p className="text-[#313131]/60">Cache Servidor</p>
-              <p className="mt-0.5 font-semibold text-[#313131] tabular-nums">
+            <div className="rounded-lg bg-sunken px-3 py-2">
+              <p className="text-ink/60">Cache Servidor</p>
+              <p className="mt-0.5 font-semibold text-ink tabular-nums">
                 {runtimeStatus.cacheStatus === 'WARM'
                   ? 'Aquecido'
                   : runtimeStatus.cacheStatus === 'STALE'
@@ -169,8 +169,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   : ''}
               </p>
             </div>
-            <div className="rounded-lg bg-[#F6F3EC] px-3 py-2">
-              <p className="text-[#313131]/60">Planilha SSOT</p>
+            <div className="rounded-lg bg-sunken px-3 py-2">
+              <p className="text-ink/60">Planilha SSOT</p>
               <p className="mt-0.5 font-semibold text-emerald-800">
                 {runtimeStatus.integrations.appsScript.configured ||
                 runtimeStatus.integrations.googleCloudNative.configured
@@ -178,8 +178,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   : 'Pendente'}
               </p>
             </div>
-            <div className="rounded-lg bg-[#F6F3EC] px-3 py-2">
-              <p className="text-[#313131]/60">ZapSign</p>
+            <div className="rounded-lg bg-sunken px-3 py-2">
+              <p className="text-ink/60">ZapSign</p>
               <p
                 className={`mt-0.5 font-semibold ${
                   runtimeStatus.integrations.zapSign.configured
@@ -192,8 +192,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   : 'Não configurado'}
               </p>
             </div>
-            <div className="rounded-lg bg-[#F6F3EC] px-3 py-2">
-              <p className="text-[#313131]/60">Assistente Dona</p>
+            <div className="rounded-lg bg-sunken px-3 py-2">
+              <p className="text-ink/60">Assistente Dona</p>
               <p
                 className={`mt-0.5 font-semibold ${
                   runtimeStatus.integrations.geminiDona.configured
@@ -206,8 +206,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   : 'Pendente'}
               </p>
             </div>
-            <div className="rounded-lg bg-[#F6F3EC] px-3 py-2">
-              <p className="text-[#313131]/60">Firebase Auth</p>
+            <div className="rounded-lg bg-sunken px-3 py-2">
+              <p className="text-ink/60">Firebase Auth</p>
               <p className="mt-0.5 font-semibold text-emerald-800 truncate">
                 Ativo
               </p>
@@ -217,12 +217,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {runtimeStatus.integrations.googleCloudNative.configured &&
             !runtimeStatus.integrations.googleCloudNative.active &&
             runtimeStatus.integrations.googleCloudNative.serviceAccountEmail && (
-              <p className="rounded-lg border border-[#DCB14A]/45 bg-[#F6F3EC]/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#313131]/80">
-                <strong className="text-[#313131]">
+              <p className="rounded-lg border border-gold/45 bg-sunken/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-ink/80">
+                <strong className="text-ink">
                   Dica de performance Google Cloud (~1s por leitura):
                 </strong>{' '}
                 o painel está operando normalmente via Apps Script v2.1 com cache pré-aquecido. Para ativar leitura direta pelas APIs nativas do Google Cloud (Sheets v4 + Drive v3), compartilhe a planilha como <strong>Leitor</strong> com{' '}
-                <code className="font-semibold text-[#313131]">
+                <code className="font-semibold text-ink">
                   {runtimeStatus.integrations.googleCloudNative.serviceAccountEmail}
                 </code>
                 .
@@ -232,19 +232,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {/* Proteção Somente Leitura */}
-      <section className="rounded-xl border border-[#8D6A14]/30 bg-white p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <section className="rounded-xl border border-gold-ink/30 bg-card p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <div className="rounded-lg bg-[#F6F3EC] p-2.5 text-[#8D6A14] shrink-0">
+          <div className="rounded-lg bg-sunken p-2.5 text-gold-ink shrink-0">
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="font-serif text-base font-bold text-[#313131]">
+            <h2 className="font-serif text-base font-bold text-ink">
               Proteção Somente Leitura{' '}
               <span className="ml-1.5 text-xs font-sans font-semibold text-emerald-800">
                 {config.readOnlyMode ? '· Ativa' : '· Desativada (Gravação liberada)'}
               </span>
             </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#313131]/70">
+            <p className="mt-1 text-xs leading-relaxed text-ink/70">
               {config.readOnlyMode
                 ? 'A planilha oficial "Barreto — Honorários (Ads Família)" nunca é alterada. Quitações e alterações de data ficam apenas na visualização do sistema.'
                 : 'Atenção: quitações e alterações de data também serão enviadas para a planilha e Google Calendar.'}
@@ -258,8 +258,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onClick={() => onToggleReadOnlyMode(!config.readOnlyMode)}
           className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
             config.readOnlyMode
-              ? 'border-[#313131] bg-[#313131] text-white hover:bg-[#313131]/90'
-              : 'border-[#313131]/20 bg-[#F6F3EC] text-[#313131] hover:bg-[#313131]/10'
+              ? 'border-ink bg-solid text-white hover:bg-solid/90'
+              : 'border-ink/20 bg-sunken text-ink hover:bg-ink/10'
           }`}
         >
           {config.readOnlyMode ? 'Somente Leitura: Ligado' : 'Somente Leitura: Desligado'}
@@ -267,19 +267,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </section>
 
       {/* 1. Conexão Google Workspace */}
-      <section className="rounded-xl border border-[#313131]/12 bg-white p-6 space-y-5">
+      <section className="rounded-xl border border-ink/12 bg-card p-6 space-y-5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 className="font-serif text-lg font-bold text-[#313131]">
+            <h2 className="font-serif text-lg font-bold text-ink">
               1. Leitura Direta do Google Sheets & Drive
             </h2>
-            <p className="mt-1 text-sm text-[#313131]/70">
+            <p className="mt-1 text-sm text-ink/70">
               Localiza automaticamente a planilha{' '}
-              <strong className="font-medium text-[#313131]">
+              <strong className="font-medium text-ink">
                 Barreto — Honorários (Ads Família)
               </strong>{' '}
               e a pasta{' '}
-              <strong className="font-medium text-[#313131]">
+              <strong className="font-medium text-ink">
                 Clientes Tráfego Pago
               </strong>{' '}
               no seu Google Drive, lendo abas, colunas e pastas de clientes sem
@@ -288,17 +288,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs text-[#313131]/75">
-          <div className="flex items-center gap-2 rounded-lg bg-[#F6F3EC] px-3.5 py-2.5">
-            <Sheet className="h-4 w-4 text-[#8D6A14] shrink-0" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs text-ink/75">
+          <div className="flex items-center gap-2 rounded-lg bg-sunken px-3.5 py-2.5">
+            <Sheet className="h-4 w-4 text-gold-ink shrink-0" />
             <span>Google Sheets · Todas as abas</span>
           </div>
-          <div className="flex items-center gap-2 rounded-lg bg-[#F6F3EC] px-3.5 py-2.5">
-            <FolderOpen className="h-4 w-4 text-[#8D6A14] shrink-0" />
+          <div className="flex items-center gap-2 rounded-lg bg-sunken px-3.5 py-2.5">
+            <FolderOpen className="h-4 w-4 text-gold-ink shrink-0" />
             <span>Drive · Clientes Tráfego Pago</span>
           </div>
-          <div className="flex items-center gap-2 rounded-lg bg-[#F6F3EC] px-3.5 py-2.5">
-            <CalendarDays className="h-4 w-4 text-[#8D6A14] shrink-0" />
+          <div className="flex items-center gap-2 rounded-lg bg-sunken px-3.5 py-2.5">
+            <CalendarDays className="h-4 w-4 text-gold-ink shrink-0" />
             <span>Agenda · Referência 13h30–14h30</span>
           </div>
         </div>
@@ -346,20 +346,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span style={{ display: 'none' }}>Entrar com o Google</span>
               </div>
             </button>
-            <span className="text-xs text-[#313131]/65 leading-relaxed max-w-md">
+            <span className="text-xs text-ink/65 leading-relaxed max-w-md">
               A leitura acontece diretamente no seu navegador após o login. Com
               o modo Somente Leitura ativo, nenhuma célula da sua planilha será
               modificada.
             </span>
           </div>
         ) : (
-          <div className="space-y-4 rounded-lg border border-[#313131]/12 bg-[#F6F3EC] p-4">
+          <div className="space-y-4 rounded-lg border border-ink/12 bg-sunken p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-sm">
                 <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
                 <span>
                   Conectado como{' '}
-                  <strong className="font-semibold text-[#313131]">
+                  <strong className="font-semibold text-ink">
                     {googleUserEmail}
                   </strong>
                 </span>
@@ -367,7 +367,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={onGoogleSignOut}
-                className="text-xs font-medium text-[#313131]/70 underline underline-offset-4 hover:text-[#313131]"
+                className="text-xs font-medium text-ink/70 underline underline-offset-4 hover:text-ink"
               >
                 Desconectar conta
               </button>
@@ -377,7 +377,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="sm:col-span-8">
                 <label
                   htmlFor="google-spreadsheet-id"
-                  className="block text-xs font-medium text-[#313131]/80"
+                  className="block text-xs font-medium text-ink/80"
                 >
                   ID da planilha (opcional — busca automática por &ldquo;Barreto&rdquo;)
                 </label>
@@ -387,7 +387,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={spreadsheetIdInput}
                   onChange={(e) => setSpreadsheetIdInput(e.target.value)}
                   placeholder="Deixe em branco para localizar automaticamente"
-                  className="mt-1.5 w-full rounded-lg border border-[#313131]/20 bg-white px-3 py-2 text-sm text-[#313131] focus:border-[#DCB14A] focus:outline-none"
+                  className="mt-1.5 w-full rounded-lg border border-ink/20 bg-card px-3 py-2 text-sm text-ink focus:border-gold focus:outline-none"
                 />
               </div>
               <div className="sm:col-span-4">
@@ -397,10 +397,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={() =>
                     onSyncGoogleWorkspace(spreadsheetIdInput.trim() || undefined)
                   }
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#313131] px-4 py-2 text-sm font-medium text-[#FFFFFF] hover:bg-[#313131]/90 disabled:opacity-50 whitespace-nowrap"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-solid px-4 py-2 text-sm font-medium text-white hover:bg-solid/90 disabled:opacity-50 whitespace-nowrap"
                 >
                   <RefreshCw
-                    className={`h-4 w-4 text-[#FFD559] ${
+                    className={`h-4 w-4 text-gold-bright ${
                       isSyncing ? 'animate-spin' : ''
                     }`}
                   />
@@ -414,20 +414,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Arquitetura Lida (Planilha & Google Drive) */}
       {architectureSnapshot && (
-        <section className="rounded-xl border border-[#313131]/15 bg-white p-6 space-y-5">
+        <section className="rounded-xl border border-ink/15 bg-card p-6 space-y-5">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#8D6A14]">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gold-ink">
                 <Layers className="h-3.5 w-3.5" />
                 <span>Leitura Somente Consulta</span>
               </div>
-              <h2 className="mt-1 font-serif text-lg font-bold text-[#313131]">
+              <h2 className="mt-1 font-serif text-lg font-bold text-ink">
                 Arquitetura Lida: {architectureSnapshot.spreadsheetTitle}
               </h2>
-              <p className="mt-1 text-xs text-[#313131]/70 tabular-nums">
+              <p className="mt-1 text-xs text-ink/70 tabular-nums">
                 {architectureSnapshot.tabs.length} aba(s) analisada(s) · Aba
                 ativa no painel:{' '}
-                <strong className="text-[#313131]">
+                <strong className="text-ink">
                   {architectureSnapshot.activeTabTitle}
                 </strong>{' '}
                 · {architectureSnapshot.parsedClientsCount} clientes e{' '}
@@ -438,7 +438,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={handleCopyArchitecture}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#313131]/20 bg-[#F6F3EC] px-3.5 py-2 text-xs font-medium text-[#313131] hover:bg-[#313131]/10 whitespace-nowrap shrink-0 self-start"
+              className="inline-flex items-center gap-2 rounded-lg border border-ink/20 bg-sunken px-3.5 py-2 text-xs font-medium text-ink hover:bg-ink/10 whitespace-nowrap shrink-0 self-start"
             >
               {copiedReport ? (
                 <>
@@ -447,7 +447,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5 text-[#8D6A14]" />
+                  <Copy className="h-3.5 w-3.5 text-gold-ink" />
                   Copiar Estrutura
                 </>
               )}
@@ -456,7 +456,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {/* Tabs discovered */}
           <div className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[#313131]/65">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-ink/65">
               Abas encontradas na planilha
             </h3>
             <div className="space-y-2.5">
@@ -468,21 +468,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     key={tab.sheetId}
                     className={`rounded-lg border p-4 transition-colors ${
                       isActive
-                        ? 'border-[#DCB14A] bg-[#F6F3EC]/70'
-                        : 'border-[#313131]/12 bg-white'
+                        ? 'border-gold bg-sunken/70'
+                        : 'border-ink/12 bg-card'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="text-sm font-semibold text-[#313131]">
+                        <p className="text-sm font-semibold text-ink">
                           {tab.title}
                           {isActive && (
-                            <span className="ml-2 text-xs font-medium text-[#8D6A14]">
+                            <span className="ml-2 text-xs font-medium text-gold-ink">
                               (Aba em uso no Dashboard)
                             </span>
                           )}
                         </p>
-                        <p className="mt-0.5 text-xs text-[#313131]/65 tabular-nums">
+                        <p className="mt-0.5 text-xs text-ink/65 tabular-nums">
                           Cabeçalho detectado na linha {tab.headerRowNumber} ·{' '}
                           {tab.dataRowsCount} linha(s) com dados
                         </p>
@@ -491,15 +491,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectSheetTab(tab.title)}
-                          className="rounded-lg border border-[#313131]/20 bg-white px-3 py-1.5 text-xs font-medium text-[#313131] hover:bg-[#313131] hover:text-white whitespace-nowrap"
+                          className="rounded-lg border border-ink/20 bg-card px-3 py-1.5 text-xs font-medium text-ink hover:bg-solid hover:text-white whitespace-nowrap"
                         >
                           Usar esta aba no painel
                         </button>
                       )}
                     </div>
 
-                    <div className="mt-3 text-xs text-[#313131]/75">
-                      <span className="font-medium text-[#313131]">
+                    <div className="mt-3 text-xs text-ink/75">
+                      <span className="font-medium text-ink">
                         Colunas ({tab.headers.length}):{' '}
                       </span>
                       {tab.headers.length > 0
@@ -513,9 +513,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           {/* Drive architecture discovered */}
-          <div className="border-t border-[#313131]/12 pt-4 space-y-3">
+          <div className="border-t border-ink/12 pt-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#313131]/65">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-ink/65">
                 Estrutura lida no Google Drive
               </h3>
               {safeExternalHttpsUrl(architectureSnapshot.drive.rootFolderUrl) && (
@@ -523,7 +523,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   href={safeExternalHttpsUrl(architectureSnapshot.drive.rootFolderUrl)!}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8D6A14] hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-gold-ink hover:underline"
                 >
                   Abrir {architectureSnapshot.drive.rootFolderName}
                   <ExternalLink className="h-3 w-3" />
@@ -532,10 +532,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {architectureSnapshot.drive.rootFolderId ? (
-              <div className="rounded-lg bg-[#F6F3EC] p-4 space-y-2.5 text-xs text-[#313131]/80">
+              <div className="rounded-lg bg-sunken p-4 space-y-2.5 text-xs text-ink/80">
                 <p>
                   Pasta localizada:{' '}
-                  <strong className="text-[#313131]">
+                  <strong className="text-ink">
                     {architectureSnapshot.drive.rootFolderName}
                   </strong>{' '}
                   ·{' '}
@@ -556,12 +556,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           href={safeStageUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex items-center justify-between rounded-md border border-[#313131]/12 bg-white px-3 py-2 hover:border-[#DCB14A]"
+                          className="flex items-center justify-between rounded-md border border-ink/12 bg-card px-3 py-2 hover:border-gold"
                         >
-                          <span className="font-medium text-[#313131] truncate">
+                          <span className="font-medium text-ink truncate">
                             {sf.folderName}
                           </span>
-                          <span className="text-[#313131]/65 tabular-nums shrink-0 ml-2">
+                          <span className="text-ink/65 tabular-nums shrink-0 ml-2">
                             {sf.clientCount} clientes
                           </span>
                         </a>
@@ -572,8 +572,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 {architectureSnapshot.drive.sampleClientFolderNames.length >
                   0 && (
-                  <p className="pt-1 text-[#313131]/70">
-                    <strong className="text-[#313131]">
+                  <p className="pt-1 text-ink/70">
+                    <strong className="text-ink">
                       Exemplos de pastas encontradas:
                     </strong>{' '}
                     {architectureSnapshot.drive.sampleClientFolderNames
@@ -586,7 +586,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 )}
               </div>
             ) : (
-              <p className="text-xs text-[#313131]/70">
+              <p className="text-xs text-ink/70">
                 A pasta &ldquo;Clientes Tráfego Pago&rdquo; não foi encontrada
                 automaticamente nesta conta Google. Verifique se ela está
                 compartilhada com o e-mail conectado.
@@ -597,11 +597,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {/* 2. Sincronização Oficial (Servidor Autenticado · Planilha SSOT) */}
-      <section className="rounded-xl border border-[#313131]/12 bg-white p-6 space-y-4">
+      <section className="rounded-xl border border-ink/12 bg-card p-6 space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="font-serif text-lg font-bold text-[#313131]">
+              <h2 className="font-serif text-lg font-bold text-ink">
                 2. Sincronização Oficial (Servidor Barreto Flow)
               </h2>
               <span className="inline-flex items-center gap-1 rounded-md border border-emerald-700/25 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
@@ -609,9 +609,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 Protegido no Servidor
               </span>
             </div>
-            <p className="mt-1 text-sm text-[#313131]/70">
+            <p className="mt-1 text-sm text-ink/70">
               A integração com a planilha oficial{' '}
-              <strong className="font-medium text-[#313131]">
+              <strong className="font-medium text-ink">
                 Barreto — Honorários (Ads Família)
               </strong>
               , Google Drive e Agenda é gerenciada exclusivamente no backend do
@@ -623,10 +623,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             type="button"
             onClick={() => void onSyncAppsScript()}
             disabled={isSyncing}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#313131] px-5 py-2.5 text-sm font-medium text-[#FFFFFF] hover:bg-[#313131]/90 disabled:opacity-50 whitespace-nowrap shrink-0 self-start"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-solid px-5 py-2.5 text-sm font-medium text-white hover:bg-solid/90 disabled:opacity-50 whitespace-nowrap shrink-0 self-start"
           >
             <RefreshCw
-              className={`h-4 w-4 text-[#FFD559] ${
+              className={`h-4 w-4 text-gold-bright ${
                 isSyncing ? 'animate-spin' : ''
               }`}
             />
@@ -634,8 +634,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
 
-        <div className="rounded-lg bg-[#F6F3EC] p-4 text-xs leading-relaxed text-[#313131]/75 space-y-1">
-          <p className="font-semibold text-[#313131]">
+        <div className="rounded-lg bg-sunken p-4 text-xs leading-relaxed text-ink/75 space-y-1">
+          <p className="font-semibold text-ink">
             Leitura Autenticada em Modo Somente Leitura (SWR 15s):
           </p>
           <p>
@@ -650,38 +650,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {appsScriptSummary && (
           <div
-            className="rounded-lg border border-[#DCB14A]/45 bg-[#F6F3EC]/70 p-4 space-y-2"
+            className="rounded-lg border border-gold/45 bg-sunken/70 p-4 space-y-2"
             data-testid="apps-script-sync-summary"
           >
-            <p className="text-xs font-semibold text-[#313131]">
+            <p className="text-xs font-semibold text-ink">
               Última leitura da Planilha Real (Somente Leitura)
             </p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
-              <div className="rounded-md bg-white px-3 py-2 border border-[#313131]/10">
-                <p className="text-[#313131]/60">Clientes</p>
-                <p className="mt-0.5 text-sm font-bold text-[#313131] tabular-nums">
+              <div className="rounded-md bg-card px-3 py-2 border border-ink/10">
+                <p className="text-ink/60">Clientes</p>
+                <p className="mt-0.5 text-sm font-bold text-ink tabular-nums">
                   {appsScriptSummary.clientesCount}
                 </p>
               </div>
-              <div className="rounded-md bg-white px-3 py-2 border border-[#313131]/10">
-                <p className="text-[#313131]/60">Parcelas</p>
-                <p className="mt-0.5 text-sm font-bold text-[#313131] tabular-nums">
+              <div className="rounded-md bg-card px-3 py-2 border border-ink/10">
+                <p className="text-ink/60">Parcelas</p>
+                <p className="mt-0.5 text-sm font-bold text-ink tabular-nums">
                   {appsScriptSummary.parcelasCount}
                 </p>
               </div>
-              <div className="rounded-md bg-white px-3 py-2 border border-[#313131]/10">
-                <p className="text-[#313131]/60">Drive cruzado</p>
-                <p className="mt-0.5 text-sm font-bold text-[#313131] tabular-nums">
+              <div className="rounded-md bg-card px-3 py-2 border border-ink/10">
+                <p className="text-ink/60">Drive cruzado</p>
+                <p className="mt-0.5 text-sm font-bold text-ink tabular-nums">
                   {appsScriptSummary.matchedDriveCount}/
                   {appsScriptSummary.driveEtapasCount}
                 </p>
-                <p className="text-[11px] text-[#313131]/60 tabular-nums">
+                <p className="text-[11px] text-ink/60 tabular-nums">
                   {appsScriptSummary.driveFilesCount} arquivo(s)
                 </p>
               </div>
-              <div className="rounded-md bg-white px-3 py-2 border border-[#313131]/10">
-                <p className="text-[#313131]/60">Eventos Agenda</p>
-                <p className="mt-0.5 text-sm font-bold text-[#313131] tabular-nums">
+              <div className="rounded-md bg-card px-3 py-2 border border-ink/10">
+                <p className="text-ink/60">Eventos Agenda</p>
+                <p className="mt-0.5 text-sm font-bold text-ink tabular-nums">
                   {appsScriptSummary.eventosAgendaCount}
                 </p>
               </div>
@@ -691,17 +691,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </section>
 
       {/* 3. Modo de Demonstração */}
-      <section className="rounded-xl border border-[#313131]/12 bg-white p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      {onResetDemo && (
+      <section className="rounded-xl border border-ink/12 bg-card p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-serif text-base font-bold text-[#313131]">
+          <h2 className="font-serif text-base font-bold text-ink">
             Base de Demonstração (Direito de Família)
           </h2>
-          <p className="mt-1 text-xs text-[#313131]/65">
+          <p className="mt-1 text-xs text-ink/65">
             Restaura os dados de teste com vencimentos agrupados nos dias 10,
             15, 17, 18, 20, 23, 27 e 30.
           </p>
           {config.lastSyncedAt && (
-            <p className="mt-1 text-xs text-[#313131]/55 tabular-nums">
+            <p className="mt-1 text-xs text-ink/55 tabular-nums">
               Última sincronização:{' '}
               {new Date(config.lastSyncedAt).toLocaleString('pt-BR')}
             </p>
@@ -710,12 +711,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <button
           type="button"
           onClick={onResetDemo}
-          className="inline-flex items-center gap-2 rounded-lg border border-[#313131]/20 bg-white px-4 py-2 text-xs font-medium text-[#313131] hover:bg-[#F6F3EC] whitespace-nowrap shrink-0 self-start sm:self-auto"
+          className="inline-flex items-center gap-2 rounded-lg border border-ink/20 bg-card px-4 py-2 text-xs font-medium text-ink hover:bg-sunken whitespace-nowrap shrink-0 self-start sm:self-auto"
         >
-          <RotateCcw className="h-3.5 w-3.5 text-[#8D6A14]" />
+          <RotateCcw className="h-3.5 w-3.5 text-gold-ink" />
           Restaurar Dados de Teste
         </button>
       </section>
+      )}
     </div>
   );
 };

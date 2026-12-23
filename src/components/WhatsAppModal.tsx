@@ -77,16 +77,16 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
       aria-modal="true"
       aria-labelledby="whatsapp-modal-title"
     >
-      <div className="w-full max-w-lg rounded-xl border border-[#313131]/15 bg-[#F6F3EC] p-6 shadow-xl">
+      <div className="w-full max-w-lg rounded-xl border border-ink/15 bg-sunken p-6 shadow-xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3
               id="whatsapp-modal-title"
-              className="font-serif text-lg font-bold text-[#313131]"
+              className="font-serif text-lg font-bold text-ink"
             >
               Mensagem de Cobrança — WhatsApp
             </h3>
-            <p className="mt-1 text-xs text-[#313131]/65 tabular-nums">
+            <p className="mt-1 text-xs text-ink/65 tabular-nums">
               {item.clientName} · Parcela {item.installmentNumber}/
               {item.totalInstallments} · {formatCurrencyBRL(effectiveAmount)}
               {isPartial ? ` (saldo parcial de ${formatCurrencyBRL(item.amount)})` : ''}{' '}
@@ -97,7 +97,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar janela de WhatsApp"
-            className="rounded-md p-1 text-[#313131]/55 hover:bg-[#313131]/5 hover:text-[#313131]"
+            className="rounded-md p-1 text-ink/55 hover:bg-ink/5 hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
@@ -121,7 +121,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
         <div className="mt-4">
           <label
             htmlFor="whatsapp-message-text"
-            className="block text-xs font-medium text-[#313131]/80"
+            className="block text-xs font-medium text-ink/80"
           >
             Texto pronto para envio (você pode ajustar antes de enviar)
           </label>
@@ -130,7 +130,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
             rows={5}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            className="mt-2 w-full rounded-lg border border-[#313131]/20 bg-white p-3.5 text-sm leading-relaxed text-[#313131] focus:border-[#DCB14A] focus:outline-none"
+            className="mt-2 w-full rounded-lg border border-ink/20 bg-card p-3.5 text-sm leading-relaxed text-ink focus:border-gold focus:outline-none"
           />
         </div>
 
@@ -139,7 +139,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
             type="button"
             onClick={handleCopy}
             disabled={!hasMessage}
-            className="inline-flex items-center gap-2 rounded-lg border border-[#313131]/20 bg-white px-4 py-2 text-sm font-medium text-[#313131] hover:bg-[#313131]/5 disabled:opacity-45 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 rounded-lg border border-ink/20 bg-card px-4 py-2 text-sm font-medium text-ink hover:bg-ink/5 disabled:opacity-45 whitespace-nowrap shrink-0"
           >
             {copied ? (
               <>
@@ -148,7 +148,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
               </>
             ) : (
               <>
-                <Copy className="h-4 w-4 text-[#313131]/65" />
+                <Copy className="h-4 w-4 text-ink/65" />
                 Copiar Mensagem
               </>
             )}
@@ -158,7 +158,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-[#313131]/75 hover:bg-[#313131]/5 whitespace-nowrap shrink-0"
+              className="rounded-lg px-4 py-2 text-sm font-medium text-ink/75 hover:bg-ink/5 whitespace-nowrap shrink-0"
             >
               Fechar
             </button>
@@ -167,9 +167,9 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
                 href={waUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-lg bg-[#313131] px-4 py-2 text-sm font-medium text-[#FFFFFF] hover:bg-[#313131]/90 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 rounded-lg bg-solid px-4 py-2 text-sm font-medium text-white hover:bg-solid/90 whitespace-nowrap shrink-0"
               >
-                <MessageCircle className="h-4 w-4 text-[#FFD559]" />
+                <MessageCircle className="h-4 w-4 text-gold-bright" />
                 Abrir no WhatsApp
                 <ExternalLink className="h-3.5 w-3.5 opacity-75" />
               </a>
@@ -182,9 +182,9 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
                     ? 'Cadastre um WhatsApp válido com DDD para habilitar o envio'
                     : 'Digite uma mensagem antes de enviar'
                 }
-                className="inline-flex items-center gap-2 rounded-lg bg-[#313131]/40 px-4 py-2 text-sm font-medium text-[#FFFFFF] cursor-not-allowed whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 rounded-lg bg-ink/40 px-4 py-2 text-sm font-medium text-white cursor-not-allowed whitespace-nowrap shrink-0"
               >
-                <MessageCircle className="h-4 w-4 text-[#FFD559]/70" />
+                <MessageCircle className="h-4 w-4 text-gold-bright/70" />
                 Abrir no WhatsApp
               </button>
             )}

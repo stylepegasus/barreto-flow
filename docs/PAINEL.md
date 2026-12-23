@@ -1,0 +1,91 @@
+# Painel de tarefas
+
+Guia de instalação, uso e manutenção. As regras do fluxo ficam em `src/flow/dominio.ts`; o motor, em `src/server/fluxo.ts`.
+
+## 1. Ver funcionando sem risco
+
+```bash
+npm install
+npm run demo
+```
+
+Abra `http://localhost:8080/?demo=gilmar`. Troque o nome por `paulo`, `luis`, `carlos`, `paulo_filho`, `cleide` ou `laura`. Tudo é fictício e some ao fechar.
+
+## 2. Instalar
+
+1. Junte este código na `main`. O Cloud Build publica sozinho. Até o passo 2, o app continua só com honorários.
+2. No Cloud Shell do projeto, clone o repositório e rode `bash scripts/configurar-gcp.sh`. Ele mostra o plano antes de agir.
+3. Entre com a conta do Gilmar e confira a tela **Equipe e regras**.
+
+`AUTHORIZED_EMAILS` continua valendo: quem está nela e não está na equipe vê honorários. Tire de lá quem só faz tarefas.
+
+### Ligar cada integração
+
+Ligue uma por vez, com `gcloud run services update barreto-flow-git --region=europe-west1 --update-env-vars=...`.
+
+| Integração | O que preencher | Antes de ligar |
+|---|---|---|
+| Pastas do Drive | `FLOW_DRIVE_ENABLED=true`, `FLOW_DRIVE_ROOT_FOLDER_ID` | Copie a pasta raiz e compartilhe a cópia como **Editor** com a conta de serviço do Cloud Run. Teste nela. |
+| Publicações (DJEN) | `DJEN_ENABLED=true`, `DJEN_OAB`, `DJEN_UF` | O endereço e o formato do DJEN não foram testados ao vivo. Mantenha o Recorte Digital até comparar os dois por duas semanas. |
+| Sugestão do Claude | segredo `ANTHROPIC_API_KEY` | Defina limite de gasto no Console da Anthropic. O Gilmar autoriza na tela Equipe. |
+| E-mail diário | `EMAIL_RESUMO=true` e as três `DRIVE_OAUTH_*` | O token precisa dos escopos `drive` e `gmail.send`. |
+| Cobrança | `COBRANCA_TAREFAS=true` | Cria tarefa para parcelas em atraso da planilha. |
+
+Leitura rápida da planilha: compartilhe a planilha, a pasta e a agenda como **Leitor** com a conta de serviço. O servidor já pede os escopos próprios de Sheets, Drive e Agenda; `cloud-platform` sozinho não basta.
+
+### Trazer os casos do Drive
+
+Em **Pastas no Drive → Preparar e importar**: veja os ajustes, faça os ajustes, simule a importação, confira linha por linha e importe. Só vem marcada a linha sem alerta. Faça na cópia; depois troque `FLOW_DRIVE_ROOT_FOLDER_ID` e use um banco novo (`FIRESTORE_DATABASE_ID`) para a pasta real.
+
+## 3. Publicar e voltar atrás
+
+- Publicar: junte na `main`. Quem está com o app aberto recebe o aviso de versão nova.
+- Voltar: Cloud Run → `barreto-flow-git` → Revisões → escolha a anterior → Gerenciar tráfego → 100%.
+
+## 4. Recuperar dados
+
+O banco guarda 7 dias minuto a minuto e uma cópia por dia durante 4 semanas. A recuperação cria um banco novo; o atual não é tocado.
+
+```bash
+gcloud firestore backups list --format="table(name,database,snapshotTime)"
+```
+
+```bash
+gcloud firestore databases restore --source-backup=NOME_DA_COPIA --destination-database=barreto-flow-recuperado
+```
+
+Depois, aponte `FIRESTORE_DATABASE_ID` para o banco recuperado.
+
+## 5. Quando algo falha
+
+- **Drive fora do ar:** a ação não acontece, a pasta volta e a tela diz o motivo. Gilmar e Luis são avisados.
+- **Dois cliques ou duas pessoas ao mesmo tempo:** vale a primeira; a segunda recebe aviso.
+- **Pasta mexida por fora:** aparece em Pastas no Drive, com botão para devolver.
+- **DJEN fora do ar:** a tela mostra a falha e a hora da última busca boa.
+- **Rotina diária não rodou às 7h12:** o primeiro acesso do dia roda.
+- **Registros:** Cloud Logging, filtro `severity>=ERROR`. Não há teor, CPF nem nome de criança.
+
+Para saber de queda antes da equipe, crie em Cloud Monitoring uma verificação de disponibilidade em `/api/health` com alerta por e-mail.
+
+## 6. Serviços usados
+
+Cloud Run (uma instância sempre ligada), Firestore, Secret Manager, Cloud Scheduler, Cloud Build, Firebase Authentication, APIs do Drive, Sheets, Agenda e Gmail. Fora do Google: Anthropic e DJEN, se ligados; ZapSign, já em uso. O maior custo fixo é a instância sempre ligada. Crie um orçamento com alerta em Faturamento.
+
+## 7. Manutenção
+
+- Mensal: `npm audit --omit=dev` e atualização das dependências.
+- Todo fim de ano: feriados locais na tela Equipe e regras. Os nacionais são calculados.
+- Saída de alguém: **Bloquear** na tela Equipe. Vale no próximo clique da pessoa.
+- Trimestral: teste a recuperação da seção 4.
+
+## 8. Testes
+
+```bash
+npm run lint
+```
+
+```bash
+npm test
+```
+
+Com o emulador do Firestore ligado, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npx tsx --test --test-force-exit src/server/fluxo.test.ts` roda o motor no banco de verdade.

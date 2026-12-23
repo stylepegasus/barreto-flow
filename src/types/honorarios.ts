@@ -2,14 +2,18 @@ export type DriveStage =
   | '01- Etapa Luis'
   | '02- Etapa Carlos'
   | '03- Etapa Gilmar'
+  | '03- Etapa Paulo Filho'
   | '04- Emendas'
+  | '05- Execução'
   | 'Protocolados / Processo Ativo';
 
 export const DRIVE_STAGES: DriveStage[] = [
   '01- Etapa Luis',
   '02- Etapa Carlos',
   '03- Etapa Gilmar',
+  '03- Etapa Paulo Filho',
   '04- Emendas',
+  '05- Execução',
   'Protocolados / Processo Ativo',
 ];
 

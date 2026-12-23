@@ -165,7 +165,7 @@ export const ZapSignRegistrationModal: React.FC<
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#313131]/55 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/55 p-4"
       onClick={onClose}
     >
       <div
@@ -174,12 +174,12 @@ export const ZapSignRegistrationModal: React.FC<
         aria-labelledby="zapsign-prefill-title"
         data-testid="zapsign-registration-modal"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-xl border border-[#313131]/15 bg-[#F6F3EC] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-xl border border-ink/15 bg-sunken shadow-2xl overflow-hidden"
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-[#313131] px-5 py-4 text-white">
+        <div className="flex items-start justify-between gap-3 border-b border-white/10 bg-solid px-5 py-4 text-white">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] font-medium text-[#DCB14A]">
+            <div className="flex items-center gap-2 text-[11px] font-medium text-gold">
               <FileSignature className="h-3.5 w-3.5 shrink-0" />
               <span>Auditoria ZapSign · Pré-preenchimento</span>
             </div>
@@ -189,7 +189,7 @@ export const ZapSignRegistrationModal: React.FC<
             >
               {item.extractedProfile?.cleanName || item.primarySignerName}
             </h2>
-            <p className="mt-0.5 text-[11px] text-[#F6F3EC]/70 truncate">
+            <p className="mt-0.5 text-[11px] text-onsolid/70 truncate">
               {item.doc.name}
               {signedDateBR ? ` · Assinado em ${signedDateBR}` : ''}
             </p>
@@ -198,28 +198,28 @@ export const ZapSignRegistrationModal: React.FC<
             type="button"
             onClick={onClose}
             aria-label="Fechar pré-preenchimento ZapSign"
-            className="rounded-md p-1.5 text-[#F6F3EC]/75 hover:bg-white/10 hover:text-white shrink-0"
+            className="rounded-md p-1.5 text-onsolid/75 hover:bg-white/10 hover:text-white shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Multi-source Diagnosis Strip */}
-        <div className="border-b border-[#313131]/10 bg-white px-5 py-3 space-y-2">
+        <div className="border-b border-ink/10 bg-card px-5 py-3 space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             {item.driveFolder && safeExternalHttpsUrl(item.driveFolder.urlPasta) ? (
               <a
                 href={safeExternalHttpsUrl(item.driveFolder.urlPasta)!}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded border border-[#DCB14A]/70 bg-[#F6F3EC] px-2 py-0.5 font-medium text-[#313131] hover:border-[#8D6A14]"
+                className="inline-flex items-center gap-1 rounded border border-gold/70 bg-sunken px-2 py-0.5 font-medium text-ink hover:border-gold-ink"
               >
-                <FolderOpen className="h-3 w-3 text-[#8D6A14]" />
+                <FolderOpen className="h-3 w-3 text-gold-ink" />
                 Pasta Drive encontrada ({item.driveFolder.etapa})
                 <ExternalLink className="h-2.5 w-2.5 opacity-60" />
               </a>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded border border-[#313131]/15 bg-[#F6F3EC]/70 px-2 py-0.5 text-[#313131]/65">
+              <span className="inline-flex items-center gap-1 rounded border border-ink/15 bg-sunken/70 px-2 py-0.5 text-ink/65">
                 Sem pasta no Drive
               </span>
             )}
@@ -240,7 +240,7 @@ export const ZapSignRegistrationModal: React.FC<
                 href={safeExternalHttpsUrl(item.doc.signedFileUrl)!}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ml-auto inline-flex items-center gap-1 font-semibold text-[#8D6A14] hover:underline"
+                className="ml-auto inline-flex items-center gap-1 font-semibold text-gold-ink hover:underline"
               >
                 Ver PDF assinado
                 <ExternalLink className="h-3 w-3" />
@@ -248,24 +248,24 @@ export const ZapSignRegistrationModal: React.FC<
             )}
           </div>
           {item.matchReason && (
-            <p className="text-[11px] text-[#313131]/65">
+            <p className="text-[11px] text-ink/65">
               Diagnóstico: {item.matchReason}
             </p>
           )}
         </div>
 
         {/* Mode Switcher */}
-        <div className="flex border-b border-[#313131]/12 bg-[#F6F3EC] px-5 pt-3 gap-2">
+        <div className="flex border-b border-ink/12 bg-sunken px-5 pt-3 gap-2">
           <button
             type="button"
             onClick={() => setMode('create')}
             className={`inline-flex items-center gap-1.5 rounded-t-lg border-x border-t px-3 py-2 text-xs font-medium transition-colors ${
               mode === 'create'
-                ? 'border-[#313131]/15 bg-white text-[#313131]'
-                : 'border-transparent text-[#313131]/65 hover:text-[#313131]'
+                ? 'border-ink/15 bg-card text-ink'
+                : 'border-transparent text-ink/65 hover:text-ink'
             }`}
           >
-            <UserPlus className="h-3.5 w-3.5 text-[#8D6A14]" />
+            <UserPlus className="h-3.5 w-3.5 text-gold-ink" />
             Novo cadastro pré-preenchido
           </button>
           <button
@@ -273,24 +273,24 @@ export const ZapSignRegistrationModal: React.FC<
             onClick={() => setMode('link')}
             className={`inline-flex items-center gap-1.5 rounded-t-lg border-x border-t px-3 py-2 text-xs font-medium transition-colors ${
               mode === 'link'
-                ? 'border-[#313131]/15 bg-white text-[#313131]'
-                : 'border-transparent text-[#313131]/65 hover:text-[#313131]'
+                ? 'border-ink/15 bg-card text-ink'
+                : 'border-transparent text-ink/65 hover:text-ink'
             }`}
           >
-            <Link2 className="h-3.5 w-3.5 text-[#8D6A14]" />
+            <Link2 className="h-3.5 w-3.5 text-gold-ink" />
             Vincular a cliente existente
           </button>
         </div>
 
         {/* Body */}
-        <div className="bg-white px-5 py-4">
+        <div className="bg-card px-5 py-4">
           {mode === 'create' ? (
             <form onSubmit={handleCreateSubmit} className="space-y-3.5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="zs-prefill-name"
-                    className="block text-[11px] font-medium text-[#313131]/75"
+                    className="block text-[11px] font-medium text-ink/75"
                   >
                     Nome completo da cliente
                   </label>
@@ -300,14 +300,14 @@ export const ZapSignRegistrationModal: React.FC<
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#313131]/20 bg-[#F6F3EC]/60 px-3 py-2 text-xs text-[#313131] focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-ink/20 bg-sunken/60 px-3 py-2 text-xs text-ink focus:border-gold focus:bg-card focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="zs-prefill-cpf"
-                    className="block text-[11px] font-medium text-[#313131]/75"
+                    className="block text-[11px] font-medium text-ink/75"
                   >
                     CPF (ZapSign)
                   </label>
@@ -317,14 +317,14 @@ export const ZapSignRegistrationModal: React.FC<
                     value={cpf}
                     onChange={(e) => setCpf(e.target.value)}
                     placeholder="000.000.000-00"
-                    className="mt-1 w-full rounded-lg border border-[#313131]/20 bg-[#F6F3EC]/60 px-3 py-2 text-xs text-[#313131] tabular-nums focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-ink/20 bg-sunken/60 px-3 py-2 text-xs text-ink tabular-nums focus:border-gold focus:bg-card focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="zs-prefill-phone"
-                    className="block text-[11px] font-medium text-[#313131]/75"
+                    className="block text-[11px] font-medium text-ink/75"
                   >
                     Telefone / WhatsApp
                   </label>
@@ -334,14 +334,14 @@ export const ZapSignRegistrationModal: React.FC<
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+55 61 99999-0000"
-                    className="mt-1 w-full rounded-lg border border-[#313131]/20 bg-[#F6F3EC]/60 px-3 py-2 text-xs text-[#313131] tabular-nums focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-ink/20 bg-sunken/60 px-3 py-2 text-xs text-ink tabular-nums focus:border-gold focus:bg-card focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="zs-prefill-stage"
-                    className="block text-[11px] font-medium text-[#313131]/75"
+                    className="block text-[11px] font-medium text-ink/75"
                   >
                     Etapa no Google Drive
                   </label>
@@ -349,7 +349,7 @@ export const ZapSignRegistrationModal: React.FC<
                     id="zs-prefill-stage"
                     value={driveStage}
                     onChange={(e) => setDriveStage(e.target.value as DriveStage)}
-                    className="mt-1 w-full rounded-lg border border-[#313131]/20 bg-[#F6F3EC]/60 px-3 py-2 text-xs text-[#313131] focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-ink/20 bg-sunken/60 px-3 py-2 text-xs text-ink focus:border-gold focus:bg-card focus:outline-none"
                   >
                     {DRIVE_STAGES.map((st) => (
                       <option key={st} value={st}>
@@ -362,7 +362,7 @@ export const ZapSignRegistrationModal: React.FC<
                 <div>
                   <label
                     htmlFor="zs-prefill-modality"
-                    className="block text-[11px] font-medium text-[#313131]/75"
+                    className="block text-[11px] font-medium text-ink/75"
                   >
                     Modalidade
                   </label>
@@ -372,7 +372,7 @@ export const ZapSignRegistrationModal: React.FC<
                     onChange={(e) =>
                       setModality(e.target.value as PaymentModality)
                     }
-                    className="mt-1 w-full rounded-lg border border-[#313131]/20 bg-[#F6F3EC]/60 px-3 py-2 text-xs text-[#313131] focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-ink/20 bg-sunken/60 px-3 py-2 text-xs text-ink focus:border-gold focus:bg-card focus:outline-none"
                   >
                     {PAYMENT_MODALITIES.map((m) => (
                       <option key={m} value={m}>
@@ -385,7 +385,7 @@ export const ZapSignRegistrationModal: React.FC<
                 <div>
                   <label
                     htmlFor="zs-prefill-case"
-                    className="block text-[11px] font-medium text-[#313131]/75"
+                    className="block text-[11px] font-medium text-ink/75"
                   >
                     Tipo de ação / Objeto
                   </label>
@@ -394,14 +394,14 @@ export const ZapSignRegistrationModal: React.FC<
                     type="text"
                     value={caseType}
                     onChange={(e) => setCaseType(e.target.value)}
-                    className="mt-1 w-full rounded-lg border border-[#313131]/20 bg-[#F6F3EC]/60 px-3 py-2 text-xs text-[#313131] focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-ink/20 bg-sunken/60 px-3 py-2 text-xs text-ink focus:border-gold focus:bg-card focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="zs-prefill-total"
-                    className="block text-[11px] font-medium text-[#313131]/75"
+                    className="block text-[11px] font-medium text-ink/75"
                   >
                     Honorários contratados (R$)
                   </label>
@@ -412,14 +412,14 @@ export const ZapSignRegistrationModal: React.FC<
                     value={contractedTotalInput}
                     onChange={(e) => setContractedTotalInput(e.target.value)}
                     placeholder="Ex.: 3000,00"
-                    className="mt-1 w-full rounded-lg border border-[#313131]/20 bg-[#F6F3EC]/60 px-3 py-2 text-xs text-[#313131] tabular-nums focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+                    className="mt-1 w-full rounded-lg border border-ink/20 bg-sunken/60 px-3 py-2 text-xs text-ink tabular-nums focus:border-gold focus:bg-card focus:outline-none"
                   />
                 </div>
               </div>
 
               {readOnlyMode && (
-                <p className="rounded-lg border border-[#DCB14A]/50 bg-[#F6F3EC] px-3 py-2 text-[11px] text-[#313131]/80">
-                  <strong className="font-semibold text-[#313131]">
+                <p className="rounded-lg border border-gold/50 bg-sunken px-3 py-2 text-[11px] text-ink/80">
+                  <strong className="font-semibold text-ink">
                     Modo Somente Leitura:
                   </strong>{' '}
                   o cadastro adicionado aqui entra na visualização local do painel
@@ -428,11 +428,11 @@ export const ZapSignRegistrationModal: React.FC<
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#313131]/10">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-ink/10">
                 <button
                   type="button"
                   onClick={handleCopyForSheet}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#313131]/20 bg-[#F6F3EC] px-3 py-2 text-xs font-medium text-[#313131] hover:border-[#DCB14A] hover:bg-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-ink/20 bg-sunken px-3 py-2 text-xs font-medium text-ink hover:border-gold hover:bg-card"
                 >
                   {copiedSummary ? (
                     <>
@@ -441,14 +441,14 @@ export const ZapSignRegistrationModal: React.FC<
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3.5 w-3.5 text-[#8D6A14]" />
+                      <Copy className="h-3.5 w-3.5 text-gold-ink" />
                       Copiar resumo p/ Planilha
                     </>
                   )}
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#313131] px-4 py-2 text-xs font-medium text-[#FFD559] hover:bg-[#313131]/90"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-solid px-4 py-2 text-xs font-medium text-gold-bright hover:bg-solid/90"
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   {readOnlyMode
@@ -460,20 +460,20 @@ export const ZapSignRegistrationModal: React.FC<
           ) : (
             <div className="space-y-3">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#313131]/45" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-ink/45" />
                 <input
                   type="text"
                   value={linkSearch}
                   onChange={(e) => setLinkSearch(e.target.value)}
                   aria-label="Buscar cliente existente na planilha"
                   placeholder="Buscar cliente já cadastrada na planilha por nome, CPF ou telefone..."
-                  className="w-full rounded-lg border border-[#313131]/20 bg-[#F6F3EC]/60 pl-8 pr-3 py-2 text-xs text-[#313131] focus:border-[#DCB14A] focus:bg-white focus:outline-none"
+                  className="w-full rounded-lg border border-ink/20 bg-sunken/60 pl-8 pr-3 py-2 text-xs text-ink focus:border-gold focus:bg-card focus:outline-none"
                 />
               </div>
 
-              <div className="max-h-52 overflow-y-auto divide-y divide-[#313131]/10 rounded-lg border border-[#313131]/12">
+              <div className="max-h-52 overflow-y-auto divide-y divide-ink/10 rounded-lg border border-ink/12">
                 {filteredExistingClients.length === 0 ? (
-                  <p className="p-4 text-center text-xs text-[#313131]/60">
+                  <p className="p-4 text-center text-xs text-ink/60">
                     Nenhuma cliente encontrada com esse filtro.
                   </p>
                 ) : (
@@ -486,21 +486,21 @@ export const ZapSignRegistrationModal: React.FC<
                         onClick={() => setSelectedClientId(client.id)}
                         className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs transition-colors ${
                           isSelected
-                            ? 'bg-[#DCB14A]/20 text-[#313131]'
-                            : 'hover:bg-[#F6F3EC]/70 text-[#313131]'
+                            ? 'bg-gold/20 text-ink'
+                            : 'hover:bg-sunken/70 text-ink'
                         }`}
                       >
                         <div className="min-w-0">
                           <p className="font-semibold truncate">
                             {client.fullName}
                           </p>
-                          <p className="text-[11px] text-[#313131]/65 truncate">
+                          <p className="text-[11px] text-ink/65 truncate">
                             {client.driveStage}
                             {client.cpf ? ` · CPF ${client.cpf}` : ''}
                           </p>
                         </div>
                         {isSelected && (
-                          <Check className="h-4 w-4 shrink-0 text-[#8D6A14]" />
+                          <Check className="h-4 w-4 shrink-0 text-gold-ink" />
                         )}
                       </button>
                     );
@@ -508,11 +508,11 @@ export const ZapSignRegistrationModal: React.FC<
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#313131]/10">
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-ink/10">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-lg border border-[#313131]/20 bg-white px-3 py-2 text-xs font-medium text-[#313131] hover:bg-[#F6F3EC]"
+                  className="rounded-lg border border-ink/20 bg-card px-3 py-2 text-xs font-medium text-ink hover:bg-sunken"
                 >
                   Cancelar
                 </button>
@@ -520,7 +520,7 @@ export const ZapSignRegistrationModal: React.FC<
                   type="button"
                   disabled={!selectedClientId}
                   onClick={handleConfirmLink}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#313131] px-4 py-2 text-xs font-medium text-[#FFD559] hover:bg-[#313131]/90 disabled:opacity-45"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-solid px-4 py-2 text-xs font-medium text-gold-bright hover:bg-solid/90 disabled:opacity-45"
                 >
                   <Link2 className="h-3.5 w-3.5" />
                   Vincular contrato

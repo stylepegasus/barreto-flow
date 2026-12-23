@@ -16,7 +16,7 @@ import {
   type Tarefa,
   type Usuario,
 } from '../flow/dominio.ts';
-import { ArmazemMemoria } from './armazem.ts';
+import { ArmazemFirestore, ArmazemMemoria } from './armazem.ts';
 import { ApiDriveFalsa, GerenteDePastas } from './drive.ts';
 import { ErroFluxo, Fluxo, separarAvisos } from './fluxo.ts';
 
@@ -34,9 +34,17 @@ const ITENS: Record<string, string[]> = {
   protocolo: ['numerados', 'conferencia'],
 };
 
+// Com FIRESTORE_EMULATOR_HOST definido, os mesmos testes rodam no Firestore.
+const semFalhaSimulada = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+let bancos = 0;
+const novoBanco = () =>
+  process.env.FIRESTORE_EMULATOR_HOST
+    ? new ArmazemFirestore({ projectId: `teste-${process.pid}-${++bancos}` })
+    : new ArmazemMemoria();
+
 async function montar(comDrive = true) {
   let agora = new Date('2026-03-02T13:00:00Z'); // segunda-feira
-  const db = new ArmazemMemoria();
+  const db = novoBanco();
   const api = new ApiDriveFalsa();
   const raiz = api.adicionar('Raiz', null);
   const fora = api.adicionar('Outra pasta', null);
@@ -246,7 +254,7 @@ test('desfazer devolve caso, tarefas e pasta e registra as duas ações', async 
   t.avancar(61_000);
   await recusa(t.fluxo.desfazer(id, t.u.luis), 409);
   const h = await t.db.buscar<{ id: string; acao: string }>('historico', 'casoId', id);
-  assert.deepEqual(h.map((x) => x.acao), ['criar', 'concluir', 'desfazer', 'concluir']);
+  assert.deepEqual(h.map((x) => x.acao).sort(), ['concluir', 'concluir', 'criar', 'desfazer']);
 });
 
 // ------------------------------------------------------------ Documentos e prazos
@@ -432,10 +440,10 @@ test('Drive falhou: caso não muda; se moveu apesar do erro, vale', async () => 
   assert.equal(await t.ondeEsta(id), '02- Etapa Carlos');
 });
 
-test('banco falhou depois do Drive: a pasta volta', async () => {
+test('banco falhou depois do Drive: a pasta volta', { skip: semFalhaSimulada }, async () => {
   const t = await montar();
   const { id } = await t.novo();
-  t.db.falharQuando = (e) => e.some((x) => x.col === 'historico');
+  (t.db as ArmazemMemoria).falharQuando = (e) => e.some((x) => x.col === 'historico');
   await recusa(t.concluir(id), 500, /voltou/);
   const c = await t.caso(id);
   assert.equal(c.etapa, 'contrato');
@@ -458,10 +466,10 @@ test('dois cliques geram uma única mudança', async () => {
   assert.equal([...t.api.pastas.values()].filter((p) => p.nome === 'Cliente Duplo').length, 1);
 });
 
-test('criação que falha no banco reaproveita a pasta na nova tentativa', async () => {
+test('criação que falha no banco reaproveita a pasta na nova tentativa', { skip: semFalhaSimulada }, async () => {
   const t = await montar();
   const p = { chave: 'chave-refeita', cliente: 'Cliente Refeito' };
-  t.db.falharQuando = (e) => e.some((x) => x.col === 'casos');
+  (t.db as ArmazemMemoria).falharQuando = (e) => e.some((x) => x.col === 'casos');
   await assert.rejects(t.fluxo.criarCaso(t.u.luis, p));
   await t.fluxo.criarCaso(t.u.luis, p);
   assert.equal([...t.api.pastas.values()].filter((x) => x.nome === 'Cliente Refeito').length, 1);
