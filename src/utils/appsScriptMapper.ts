@@ -1,5 +1,6 @@
 import {
   DRIVE_STAGES,
+  type AgendaLeitura,
   type AppsScriptCalendarEventRow,
   type AppsScriptClientRow,
   type AppsScriptContractRow,
@@ -11,6 +12,7 @@ import {
   type AppsScriptSyncResult,
   type AppsScriptZapSignRefRow,
   type ClientCase,
+  type DriveLeitura,
   type DriveFileItem,
   type DriveStage,
   type Installment,
@@ -27,12 +29,20 @@ import {
   type StrictDateParseResult,
 } from './sheetArchitecture.ts';
 
+import {
+  chaveParcela,
+  conciliarAgenda,
+  resolverLeituraAgenda,
+  type AuditoriaAgenda,
+} from './agendaCobrancas.ts';
+
 export type SyncWarningCode =
   | 'CORRUPTED_SHEET_ROW'
   | 'MISSING_DRIVE_FOLDER'
   | 'INVALID_DRIVE_URL'
   | 'MISSING_CALENDAR_EVENT'
-  | 'ORPHAN_CALENDAR_EVENT';
+  | 'ORPHAN_CALENDAR_EVENT'
+  | 'CALENDAR_DIVERGENCE';
 
 export interface RowParseIssue {
   scope: 'cliente' | 'parcela';
@@ -60,6 +70,7 @@ export interface ClientTriangulationHealth {
   healthy: boolean;
   driveOk: boolean;
   driveUrlValid: boolean;
+  /** Todas as pendentes conferidas na agenda, sem falta nem divergência. */
   calendarOk: boolean;
   pendingInstallmentsCount: number;
   pendingWithCalendarCount: number;
@@ -80,6 +91,10 @@ export interface PortfolioHealthReport {
   parseIssues: RowParseIssue[];
   warningsByClientId: Record<string, ClientSyncWarning[]>;
   healthByClientId: Record<string, ClientTriangulationHealth>;
+  /** Conciliação evento a evento. Ausente só em cache de versão anterior. */
+  calendarAudit?: AuditoriaAgenda;
+  /** Preenchido quando o Drive não pôde ser lido nesta sincronização. */
+  driveUnavailable?: string;
 }
 
 export type EnrichedClientCase = ClientCase & {
@@ -326,55 +341,6 @@ function isInstallmentPaid(
   return false;
 }
 
-function eventMatchesClient(
-  ev: AppsScriptCalendarEventRow,
-  normClient: string,
-  firstToken: string,
-  cleanCpfDigits?: string
-): boolean {
-  const haystackRaw = `${ev.titulo ?? ''} ${ev.descricao ?? ''}`;
-  const haystack = normalizeText(haystackRaw);
-  if (!haystack) return false;
-  if (cleanCpfDigits && haystackRaw.replace(/\D/g, '').includes(cleanCpfDigits)) {
-    return true;
-  }
-  if (haystack.includes(normClient)) return true;
-  if (firstToken.length >= 4 && haystack.includes(firstToken)) {
-    const clientTokens = normClient.split(' ').filter((t) => t.length >= 3);
-    if (clientTokens.length <= 1) return true;
-    const lastToken = clientTokens[clientTokens.length - 1];
-    // Require either last name match or clear billing prefix with first token
-    if (haystack.includes(lastToken) || haystack.includes('cobranca')) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function findMatchingCalendarEventId(
-  clientName: string,
-  dueDateISO: string,
-  events: AppsScriptCalendarEventRow[],
-  clientCpf?: string
-): string | undefined {
-  const normClient = normalizeText(clientName);
-  const firstToken = normClient.split(' ')[0] ?? '';
-  const cpfDigits = String(clientCpf ?? '').replace(/\D/g, '');
-  const cleanCpfDigits = cpfDigits.length === 11 ? cpfDigits : undefined;
-
-  if (!normClient || !Array.isArray(events) || events.length === 0) {
-    return undefined;
-  }
-
-  const matched = events.find((ev) => {
-    const parsedDate = parseFlexibleDateStrict(ev?.inicio);
-    if (!parsedDate.ok || parsedDate.iso !== dueDateISO) return false;
-    return eventMatchesClient(ev, normClient, firstToken, cleanCpfDigits);
-  });
-
-  return matched?.id ? String(matched.id) : undefined;
-}
-
 /**
  * Triangulates state across the 3 sources (Google Sheets SSOT -> Drive -> Calendar)
  * and produces non-blocking per-client health checks & warnings.
@@ -383,12 +349,32 @@ export function runPortfolioHealthCheck(
   clients: ClientCase[],
   driveEtapas: AppsScriptDriveEtapaRow[] = [],
   calendarEvents: AppsScriptCalendarEventRow[] = [],
-  parseIssues: RowParseIssue[] = []
+  parseIssues: RowParseIssue[] = [],
+  options: {
+    agendaLeitura?: AgendaLeitura;
+    driveLeitura?: DriveLeitura;
+    todayISO?: string;
+  } = {}
 ): PortfolioHealthReport {
   const safeClients = Array.isArray(clients) ? clients : [];
   const safeDrive = Array.isArray(driveEtapas) ? driveEtapas : [];
   const safeCalendar = Array.isArray(calendarEvents) ? calendarEvents : [];
   const safeIssues = Array.isArray(parseIssues) ? parseIssues : [];
+
+  const driveUnavailable =
+    options.driveLeitura && options.driveLeitura.status !== 'lido'
+      ? (options.driveLeitura.motivo ?? 'O Google Drive não foi lido.')
+      : undefined;
+  const calendarAudit = conciliarAgenda({
+    clientes: safeClients,
+    driveEtapas: safeDrive,
+    driveLido: !driveUnavailable,
+    eventos: safeCalendar,
+    leitura:
+      options.agendaLeitura ??
+      resolverLeituraAgenda({ eventosAgenda: safeCalendar }),
+    hojeISO: options.todayISO,
+  });
 
   const driveUrlsSet = new Set(
     safeDrive
@@ -409,7 +395,6 @@ export function runPortfolioHealthCheck(
   let healthyClientsCount = 0;
   let clientsWithWarningsCount = 0;
   let missingDriveCount = 0;
-  let missingCalendarEventsCount = 0;
 
   for (const client of safeClients) {
     const warnings: ClientSyncWarning[] = [];
@@ -433,7 +418,9 @@ export function runPortfolioHealthCheck(
       !rawUrl || rawUrl.endsWith('/my-drive') || rawUrl.endsWith('/my-drive/');
 
     if (!client.isCanceled) {
-      if (hasGenericFallback) {
+      if (hasGenericFallback && driveUnavailable) {
+        // Drive não lido: não acusar pasta ausente. O aviso é da carteira toda.
+      } else if (hasGenericFallback) {
         missingDriveCount += 1;
         warnings.push({
           code: 'MISSING_DRIVE_FOLDER',
@@ -459,40 +446,50 @@ export function runPortfolioHealthCheck(
       }
     }
 
-    // 3. Calendar check: verify active billing events cover all unpaid/pending installments
-    const pendingInstallments = client.isCanceled
-      ? []
-      : client.installments.filter((i) => !i.paidDate);
-    let pendingWithCalendarCount = 0;
-    const missingCalendarDueDates: string[] = [];
-
-    for (const inst of pendingInstallments) {
-      const matchedEventId =
-        inst.calendarEventId ||
-        findMatchingCalendarEventId(
-          client.fullName,
-          inst.dueDate,
-          safeCalendar,
-          client.cpf
-        );
-      if (matchedEventId) {
-        pendingWithCalendarCount += 1;
-      } else {
-        missingCalendarEventsCount += 1;
-        missingCalendarDueDates.push(inst.dueDate);
+    // 3. Calendar check: resultado da conciliação evento a evento
+    const pendentes = calendarAudit.parcelasPendentes.filter(
+      (p) => p.clienteId === client.id
+    );
+    const pendingWithCalendarCount = pendentes.filter(
+      (p) => p.situacao === 'com_evento'
+    ).length;
+    const semEvento = pendentes.filter((p) => p.situacao === 'sem_evento');
+    const missingCalendarDueDates = semEvento.map((p) => p.vencimento);
+    for (const p of semEvento) {
+      warnings.push({
+        code: 'MISSING_CALENDAR_EVENT',
+        severity: 'warning',
+        source: 'calendar',
+        installmentId: p.parcelaId,
+        dueDate: p.vencimento,
+        message: `Parcela ${p.numero}/${p.total} (${p.vencimento}) pendente na planilha sem evento correspondente no Google Calendar.`,
+      });
+    }
+    let calendarDivergences = 0;
+    for (const evento of calendarAudit.eventos) {
+      if (evento.clienteId !== client.id) continue;
+      for (const alerta of evento.alertas) {
+        // Informativo não tira a cliente da lista de íntegras.
+        if (alerta.severidade !== 'warning') continue;
+        calendarDivergences += 1;
         warnings.push({
-          code: 'MISSING_CALENDAR_EVENT',
-          severity: 'warning',
+          code:
+            evento.situacao === 'sem_parcela'
+              ? 'ORPHAN_CALENDAR_EVENT'
+              : 'CALENDAR_DIVERGENCE',
+          severity: alerta.severidade,
           source: 'calendar',
-          installmentId: inst.id,
-          dueDate: inst.dueDate,
-          message: `Parcela ${inst.installmentNumber}/${inst.totalInstallments} (${inst.dueDate}) pendente na planilha sem evento correspondente no Google Calendar.`,
+          installmentId: evento.parcelaId,
+          dueDate: evento.dataISO,
+          message: alerta.mensagem,
         });
       }
     }
 
     const driveOk = !hasGenericFallback && driveUrlValid;
-    const calendarOk = missingCalendarDueDates.length === 0;
+    const calendarOk =
+      calendarDivergences === 0 &&
+      pendentes.every((p) => p.situacao === 'com_evento');
     const healthy = warnings.length === 0;
 
     if (healthy) {
@@ -508,7 +505,7 @@ export function runPortfolioHealthCheck(
       driveOk,
       driveUrlValid,
       calendarOk,
-      pendingInstallmentsCount: pendingInstallments.length,
+      pendingInstallmentsCount: pendentes.length,
       pendingWithCalendarCount,
       missingCalendarDueDates,
       corruptedRowCount: clientIssues.length,
@@ -526,11 +523,13 @@ export function runPortfolioHealthCheck(
     healthyClientsCount,
     clientsWithWarningsCount,
     missingDriveCount,
-    missingCalendarEventsCount,
+    missingCalendarEventsCount: calendarAudit.totais.parcelasSemEvento,
     corruptedRowsCount: safeIssues.length,
     parseIssues: safeIssues,
     warningsByClientId,
     healthByClientId,
+    calendarAudit,
+    driveUnavailable,
   };
 }
 
@@ -850,12 +849,6 @@ export function mapAppsScriptPayload(
             lastPaymentDate: paidDate ?? lastPaymentISO,
             isDateConfirmed: dataConfirmadaInfo.isConfirmed,
             rawStatus: String(p.situacao ?? '').trim() || undefined,
-            calendarEventId: findMatchingCalendarEventId(
-              fullName,
-              dueDate,
-              rawEventosAgenda,
-              rawCpf
-            ),
           };
         } catch (err: unknown) {
           parseIssues.push({
@@ -1327,11 +1320,21 @@ export function mapAppsScriptPayload(
     baseClients,
     normalizedDriveEtapas,
     rawEventosAgenda,
-    parseIssues
+    parseIssues,
+    {
+      agendaLeitura: resolverLeituraAgenda(payload),
+      driveLeitura: payload.driveLeitura,
+      todayISO: _fallbackTodayISO,
+    }
   );
+  const vinculos = healthReport.calendarAudit?.vinculosSeguros ?? {};
 
   const clients: EnrichedClientCase[] = baseClients.map((client) => ({
     ...client,
+    installments: client.installments.map((inst) => ({
+      ...inst,
+      calendarEventId: vinculos[chaveParcela(client.id, inst.id)],
+    })),
     syncWarnings: healthReport.warningsByClientId[client.id] ?? [],
     healthCheck: healthReport.healthByClientId[client.id],
   }));

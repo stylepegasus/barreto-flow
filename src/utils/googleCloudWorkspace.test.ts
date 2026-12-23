@@ -198,3 +198,84 @@ test('fetchDriveFileFromGoogleCloudAPI blocks files outside root folder (anti-ID
     globalThis.fetch = originalFetch;
   }
 });
+
+test('leitura nativa segue Planilha → Drive → Calendar, pagina a agenda e nunca esconde falha', async () => {
+  const originalFetch = globalThis.fetch;
+  const ordem: string[] = [];
+  let paginasAgenda = 0;
+  let agendaStatus = 200;
+  let driveStatus = 200;
+  let timeMax = '';
+  const json = (corpo: unknown, status = 200) =>
+    new Response(JSON.stringify(corpo), { status });
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const origem = url.includes('sheets.googleapis')
+      ? 'planilha'
+      : url.includes('/drive/v3')
+        ? 'drive'
+        : 'agenda';
+    if (ordem.at(-1) !== origem) ordem.push(origem);
+    if (url.includes('fields=sheets.properties.title')) {
+      return json({ sheets: ['Clientes', 'Cobranças'].map((title) => ({ properties: { title } })) });
+    }
+    if (url.includes('values:batchGet')) {
+      return json({
+        valueRanges: [
+          { values: [['Cliente', 'CPF', 'Honorário total', 'Recebido', 'Falta receber', '1º vencimento', 'Situação', 'ID cliente'], ['Mariana Prado', '', '500', '0', '500', '10/01/2028', 'EM DIA', 'BA-001']] },
+          { values: [['Cliente', 'Parcela', 'Vencimento', 'Previsto', 'Recebido', 'Falta receber', 'Situação', 'Último pagamento', 'Alerta', 'Quitar', 'ID parcela', 'ID cliente', 'Data confirmada'], ['Mariana Prado', '1/1', '10/01/2028', '500', '0', '500', 'EM DIA', '', '', '', 'P1', 'BA-001', 'TRUE']] },
+        ],
+      });
+    }
+    if (origem === 'drive') {
+      if (driveStatus !== 200) return json({}, driveStatus);
+      if (url.includes('raiz')) return json({ files: [{ id: 'etapa', name: '01- Etapa Luis' }] });
+      if (url.includes('etapa')) return json({ files: [{ id: 'pasta', name: 'Mariana Prado' }] });
+      return json({ files: [] });
+    }
+    if (agendaStatus !== 200) return json({}, agendaStatus);
+    paginasAgenda += 1;
+    timeMax = new URL(url).searchParams.get('timeMax') ?? '';
+    return url.includes('pageToken=p2')
+      ? json({ items: [{ id: 'b', summary: 'Cobrança Mariana Prado', start: { date: '2028-01-10' }, end: { date: '2028-01-11' } }] })
+      : json({
+          nextPageToken: 'p2',
+          items: [
+            { id: 'a', summary: 'Reunião', start: { dateTime: '2026-12-30T10:00:00-03:00' } },
+            { id: 'x', status: 'cancelled' },
+          ],
+        });
+  }) as typeof fetch;
+
+  const ler = () =>
+    fetchWorkspaceFromGoogleCloudAPIs({
+      spreadsheetId: 's',
+      driveRootFolderId: 'raiz',
+      calendarId: 'agenda@example.com',
+      todayISO: '2026-12-23',
+      accessTokenOverride: 't',
+    });
+
+  try {
+    const ok = await ler();
+    assert.deepEqual(ordem, ['planilha', 'drive', 'agenda']);
+    assert.equal(paginasAgenda, 2);
+    assert.deepEqual(ok.payload.eventosAgenda?.map((e) => e.id), ['a', 'b']);
+    assert.equal(ok.payload.eventosAgenda?.[1].diaInteiro, true);
+    assert.match(timeMax, /^2028-01-20/);
+    assert.equal(ok.payload.agendaLeitura?.status, 'lida');
+    assert.equal(ok.payload.driveLeitura?.status, 'lido');
+
+    agendaStatus = 403;
+    driveStatus = 500;
+    const falha = await ler();
+    assert.equal(falha.calendarIncluded, false);
+    assert.equal(falha.payload.agendaLeitura?.status, 'falhou');
+    assert.match(falha.payload.agendaLeitura?.motivo ?? '', /HTTP 403/);
+    assert.equal(falha.payload.driveLeitura?.status, 'falhou');
+    assert.equal(falha.payload.clientes?.length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

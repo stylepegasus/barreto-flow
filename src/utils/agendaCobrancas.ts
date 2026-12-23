@@ -1,0 +1,1022 @@
+/**
+ * Conciliação determinística da agenda de cobranças.
+ *
+ * Ordem obrigatória: 1º Planilha oficial, 2º Google Drive, 3º Google Calendar.
+ * A planilha manda; Drive e Calendar só confirmam ou divergem.
+ *
+ * Regras desta conciliação:
+ * - todo evento lido termina em exatamente uma situação; nenhum é descartado;
+ * - um evento cobre no máximo uma parcela;
+ * - parcela só é dada como "sem evento" se a agenda foi lida por inteiro e o
+ *   vencimento cai dentro do período lido;
+ * - nada aqui grava em planilha, Drive ou Calendar.
+ */
+import type {
+  AgendaLeitura,
+  AppsScriptCalendarEventRow,
+  AppsScriptDriveEtapaRow,
+  ClientCase,
+  Installment,
+} from '../types/honorarios.ts';
+import {
+  normalizeText,
+  parseBRLAmountStrict,
+  parseFlexibleDateStrict,
+  toCents,
+} from './sheetArchitecture.ts';
+
+const FUSO_ESCRITORIO = 'America/Sao_Paulo';
+const DIA_MS = 86_400_000;
+
+/** Período mínimo lido em volta de hoje e limite máximo, em dias. */
+export const AGENDA_DIAS_ATRAS = 60;
+export const AGENDA_DIAS_A_FRENTE = 180;
+const AGENDA_MAX_DIAS_ATRAS = 730;
+const AGENDA_MAX_DIAS_A_FRENTE = 1_095;
+const MARGEM_JANELA_DIAS = 10;
+
+/** Tolerâncias para reconhecer o evento de uma parcela em dia diferente. */
+const MAX_DIAS_MESMA_PARCELA = 45;
+const MAX_DIAS_PROXIMIDADE = 7;
+
+export type ClasseEvento = 'cobranca' | 'indefinido' | 'outro';
+
+export interface EventoAgenda {
+  /** Identificador estável dentro desta leitura (id do Google + início). */
+  chave: string;
+  id?: string;
+  titulo: string;
+  descricao: string;
+  inicio: string;
+  fim: string;
+  /** Data local em São Paulo (AAAA-MM-DD). Ausente se o início for ilegível. */
+  dataISO?: string;
+  /** Hora local em São Paulo (HH:MM). Ausente em evento de dia inteiro. */
+  hora?: string;
+  diaInteiro: boolean;
+  classe: ClasseEvento;
+  marcadoPago: boolean;
+  nomeNoEvento?: string;
+  valor?: number;
+  valores: number[];
+  parcelaNumero?: number;
+  parcelaTotal?: number;
+}
+
+export type SituacaoEvento =
+  | 'conciliado'
+  | 'conciliado_com_divergencia'
+  | 'sem_parcela'
+  | 'so_no_drive'
+  | 'nao_consta'
+  | 'ambiguo'
+  | 'sem_nome'
+  | 'sem_data'
+  | 'indefinido'
+  | 'outro_compromisso';
+
+export type CodigoAlertaAgenda =
+  | 'NOME_DIVERGENTE'
+  | 'DATA_DIVERGENTE'
+  | 'VALOR_DIVERGENTE'
+  | 'PARCELA_DIVERGENTE'
+  | 'PAGO_SO_NA_AGENDA'
+  | 'PARCELA_JA_PAGA'
+  | 'SEM_PARCELA'
+  | 'CLIENTE_CANCELADA'
+  | 'SO_NO_DRIVE'
+  | 'NAO_CONSTA'
+  | 'AMBIGUO'
+  | 'SEM_NOME'
+  | 'SEM_DATA'
+  | 'INDEFINIDO';
+
+export interface AlertaAgenda {
+  codigo: CodigoAlertaAgenda;
+  severidade: 'warning' | 'info';
+  mensagem: string;
+}
+
+export interface EventoConciliado extends EventoAgenda {
+  situacao: SituacaoEvento;
+  clienteId?: string;
+  clienteNome?: string;
+  parcelaId?: string;
+  pastaDrive?: string;
+  etapaDrive?: string;
+  alertas: AlertaAgenda[];
+}
+
+export type SituacaoParcelaAgenda =
+  | 'com_evento'
+  | 'sem_evento'
+  | 'fora_do_periodo'
+  | 'nao_verificada';
+
+export interface ParcelaPendenteAgenda {
+  clienteId: string;
+  clienteNome: string;
+  parcelaId: string;
+  numero: number;
+  total: number;
+  vencimento: string;
+  situacao: SituacaoParcelaAgenda;
+  eventoChave?: string;
+}
+
+export interface AuditoriaAgenda {
+  leitura: AgendaLeitura;
+  /** true somente quando a agenda foi lida por inteiro. */
+  verificavel: boolean;
+  driveLido: boolean;
+  totais: {
+    eventosLidos: number;
+    cobrancas: number;
+    conciliados: number;
+    conciliadosComDivergencia: number;
+    semCorrespondencia: number;
+    indefinidos: number;
+    outrosCompromissos: number;
+    alertas: number;
+    parcelasPendentes: number;
+    parcelasComEvento: number;
+    parcelasSemEvento: number;
+    parcelasForaDoPeriodo: number;
+    parcelasNaoVerificadas: number;
+  };
+  eventos: EventoConciliado[];
+  parcelasPendentes: ParcelaPendenteAgenda[];
+  /** parcela → id do evento, só com identidade exata e mesma data. */
+  vinculosSeguros: Record<string, string>;
+}
+
+// ---------------------------------------------------------------------------
+// Período de leitura
+// ---------------------------------------------------------------------------
+
+function somarDias(iso: string, dias: number): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + dias * DIA_MS)
+    .toISOString()
+    .slice(0, 10);
+}
+
+function distanciaDias(a: string, b: string): number {
+  return Math.abs(
+    Math.round(
+      (Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / DIA_MS
+    )
+  );
+}
+
+/** Período que cobre todas as parcelas em aberto da planilha. */
+export function calcularPeriodoAgenda(
+  vencimentosEmAberto: Array<string | undefined>,
+  hojeISO: string
+): { de: string; ate: string } {
+  let de = somarDias(hojeISO, -AGENDA_DIAS_ATRAS);
+  let ate = somarDias(hojeISO, AGENDA_DIAS_A_FRENTE);
+  for (const bruto of vencimentosEmAberto) {
+    const lido = parseFlexibleDateStrict(bruto);
+    if (!lido.ok || !lido.iso) continue;
+    const antes = somarDias(lido.iso, -MARGEM_JANELA_DIAS);
+    const depois = somarDias(lido.iso, MARGEM_JANELA_DIAS);
+    if (antes < de) de = antes;
+    if (depois > ate) ate = depois;
+  }
+  const pisoDe = somarDias(hojeISO, -AGENDA_MAX_DIAS_ATRAS);
+  const tetoAte = somarDias(hojeISO, AGENDA_MAX_DIAS_A_FRENTE);
+  return { de: de < pisoDe ? pisoDe : de, ate: ate > tetoAte ? tetoAte : ate };
+}
+
+const STATUS_LEITURA = new Set<AgendaLeitura['status']>([
+  'lida',
+  'parcial',
+  'falhou',
+  'nao_configurada',
+  'nao_confirmada',
+]);
+
+/**
+ * Situação da leitura informada pela origem. Versões antigas do Apps Script não
+ * a informam: nesse caso, lista vazia não prova que a agenda está vazia.
+ */
+export function resolverLeituraAgenda(payload: {
+  agendaLeitura?: AgendaLeitura;
+  eventosAgenda?: unknown;
+  versaoContrato?: unknown;
+  geradoEm?: unknown;
+}): AgendaLeitura {
+  const informada = payload.agendaLeitura;
+  if (
+    informada &&
+    typeof informada === 'object' &&
+    STATUS_LEITURA.has(informada.status)
+  ) {
+    return informada;
+  }
+  if (!Array.isArray(payload.eventosAgenda) || payload.eventosAgenda.length === 0) {
+    return {
+      status: 'nao_confirmada',
+      motivo:
+        'A origem devolveu a agenda vazia sem confirmar que conseguiu lê-la.',
+    };
+  }
+  const gerado =
+    String(payload.versaoContrato ?? '').startsWith('2.1') &&
+    typeof payload.geradoEm === 'string'
+      ? dataHoraLocal(payload.geradoEm).dataISO
+      : undefined;
+  return {
+    status: 'lida',
+    // O contrato 2.1 lia sempre 60 dias para trás e 180 para a frente.
+    de: gerado ? somarDias(gerado, -AGENDA_DIAS_ATRAS) : undefined,
+    ate: gerado ? somarDias(gerado, AGENDA_DIAS_A_FRENTE) : undefined,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Normalização do evento
+// ---------------------------------------------------------------------------
+
+const formatadorLocal = new Intl.DateTimeFormat('en-CA', {
+  timeZone: FUSO_ESCRITORIO,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+function dataHoraLocal(bruto: string): { dataISO?: string; hora?: string } {
+  const texto = bruto.trim();
+  if (!texto) return {};
+  // Instante com fuso explícito: converte para São Paulo.
+  if (/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(texto)) {
+    const ms = Date.parse(texto);
+    if (Number.isNaN(ms)) return {};
+    const p: Record<string, string> = {};
+    for (const parte of formatadorLocal.formatToParts(new Date(ms))) {
+      p[parte.type] = parte.value;
+    }
+    return {
+      dataISO: `${p.year}-${p.month}-${p.day}`,
+      hora: `${p.hour}:${p.minute}`,
+    };
+  }
+  const lido = parseFlexibleDateStrict(texto);
+  if (!lido.ok || !lido.iso) return {};
+  const hora = texto.match(/[T\s](\d{2}:\d{2})/)?.[1];
+  return { dataISO: lido.iso, hora };
+}
+
+const CONECTIVOS = new Set(['da', 'de', 'do', 'das', 'dos', 'e', 'di', 'del']);
+
+/** Palavras que nunca identificam a cliente. */
+const PALAVRAS_GENERICAS = new Set(
+  (
+    'cobranca cobrancas cobrar honorario honorarios parcela parcelas parc vencimento vencimentos venc vence vencendo ' +
+    'pagamento pagamentos pagar pago paga quitado quitada receber recebimento recebido recebida pix boleto entrada ' +
+    'mensalidade sinal acordo contrato contratual contratuais cliente clientes ref referente lembrete lembrar aviso ' +
+    'valor reais saldo restante ultima primeira segunda terceira quarta quinta sexta setima oitava nona decima hoje ' +
+    'amanha mes dia divorcio consensual litigioso pensao alimentos alimenticia guarda inventario familia curatela ' +
+    'interdicao uniao estavel acao processo dr dra sr sra atrasada atrasado atraso pendente aberto via enviar mandar ' +
+    'janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro ' +
+    'para com no na em ao a o as os por'
+  ).split(' ')
+);
+
+function palavras(texto: string): string[] {
+  return normalizeText(texto)
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter(Boolean);
+}
+
+/** Nome de pessoa reduzido ao que identifica: sem acento, caixa e conectivo. */
+function tokensNome(nome: string): string[] {
+  return palavras(nome.replace(/\([^)]*\)/g, ' ')).filter(
+    (t) => !CONECTIVOS.has(t) && !/^\d+$/.test(t)
+  );
+}
+
+function extrairNome(titulo: string): string | undefined {
+  const limpo = titulo
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/R\$\s*[\d.,]+/gi, ' ')
+    .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, ' ')
+    .replace(/\b\d{1,3}\s+de\s+\d{1,3}\b/gi, ' ')
+    .replace(/\b\d+[ªºa-z]?(?![a-zà-ú])/gi, ' ');
+  const segmentos = limpo.split(/[–—:|•·;(),/]|\s-+\s|\s-|-\s/);
+  const candidatos: string[] = [];
+  for (const segmento of segmentos) {
+    const termos = segmento
+      .split(/\s+/)
+      .map((t) => t.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''))
+      .filter((t) => t && !PALAVRAS_GENERICAS.has(normalizeText(t)));
+    while (termos.length && CONECTIVOS.has(normalizeText(termos[0]))) {
+      termos.shift();
+    }
+    while (termos.length && CONECTIVOS.has(normalizeText(termos.at(-1)!))) {
+      termos.pop();
+    }
+    if (termos.some((t) => t.length >= 3)) candidatos.push(termos.join(' '));
+  }
+  return (
+    candidatos.find((c) => tokensNome(c).length >= 2) ?? candidatos[0]
+  );
+}
+
+function extrairValores(texto: string): number[] {
+  const achados: number[] = [];
+  const re = /(?:R\$|\bvalor\b\s*:?)\s*(\d[\d.]*(?:,\d{1,2})?)/gi;
+  for (const m of texto.matchAll(re)) {
+    const lido = parseBRLAmountStrict(m[1].replace(/\.$/, ''));
+    if (lido.ok && lido.value > 0 && !achados.includes(lido.value)) {
+      achados.push(lido.value);
+    }
+  }
+  return achados;
+}
+
+function extrairParcela(
+  texto: string,
+  dataISO?: string
+): { numero?: number; total?: number } {
+  const t = normalizeText(texto);
+  const explicita = t.match(
+    /\bparc(?:ela)?s?\.?\s*(?:n[ºo.]*\s*)?(\d{1,3})(?:\s*[ªºa])?(?:\s*(?:\/|de)\s*(\d{1,3})(?![\d/]))?/
+  );
+  const ordinal = t.match(/\b(\d{1,3})\s*[ªºa]\s*parc/);
+  const solta = [...t.matchAll(/(?<![\d/])(\d{1,3})\/(\d{1,3})(?![\d/])/g)].find(
+    (m) => {
+      const n = Number(m[1]);
+      const total = Number(m[2]);
+      if (n < 1 || n > total) return false;
+      // "10/12" pode ser a própria data do evento: não é número de parcela.
+      return dataISO?.slice(5) !== `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    }
+  );
+  const achado = explicita ?? ordinal ?? solta;
+  if (!achado) return {};
+  const numero = Number(achado[1]);
+  const total = achado[2] ? Number(achado[2]) : undefined;
+  return numero > 0 ? { numero, total } : {};
+}
+
+const RE_COBRANCA = /\b(cobranca|cobrancas|cobrar|honorario|honorarios|parcela|parcelas|mensalidade)\b/;
+const RE_COBRANCA_NO_INICIO = /^\W*(?:cobranca|cobrancas|cobrar|honorario|honorarios|parcela|mensalidade)\b/;
+const RE_COBRANCA_FRACA = /\b(vencimento|vence|pagamento|pagar|pix|boleto|entrada|receber|quitar)\b/;
+const RE_OUTRO = /\b(audiencia|reuniao|prazo|pericia|sessao|julgamento|contestacao|recurso|protocolo|protocolar|consulta|atendimento|diligencia|sustentacao|intimacao)\b/;
+
+function classificar(
+  titulo: string,
+  descricao: string,
+  temValorOuParcela: boolean
+): { classe: ClasseEvento; indicioFraco: boolean } {
+  const t = normalizeText(titulo.replace(/\[[^\]]*\]/g, ' '));
+  const d = normalizeText(descricao);
+  const indicioFraco = RE_COBRANCA_FRACA.test(t);
+  if (RE_COBRANCA_NO_INICIO.test(t)) return { classe: 'cobranca', indicioFraco };
+  if (RE_OUTRO.test(t)) return { classe: 'outro', indicioFraco: false };
+  if (RE_COBRANCA.test(t) || RE_COBRANCA.test(d) || temValorOuParcela) {
+    return { classe: 'cobranca', indicioFraco };
+  }
+  return { classe: 'indefinido', indicioFraco };
+}
+
+export function normalizarEventoAgenda(
+  bruto: AppsScriptCalendarEventRow | null | undefined,
+  indice = 0
+): EventoAgenda {
+  const id = String(bruto?.id ?? '').trim() || undefined;
+  const titulo = String(bruto?.titulo ?? '').trim();
+  const descricao = String(bruto?.descricao ?? '')
+    .replace(/<br\s*\/?>|<\/p>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .trim();
+  const inicio = String(bruto?.inicio ?? '').trim();
+  const fim = String(bruto?.fim ?? '').trim();
+  const local = dataHoraLocal(inicio);
+  const fimLocal = dataHoraLocal(fim);
+  const diaInteiro =
+    bruto?.diaInteiro ??
+    (Boolean(local.dataISO) &&
+      (!local.hora ||
+        (local.hora === '00:00' &&
+          fimLocal.hora === '00:00' &&
+          fimLocal.dataISO !== local.dataISO)));
+  const texto = `${titulo}\n${descricao}`;
+  const valores = extrairValores(texto);
+  const parcela = extrairParcela(texto, local.dataISO);
+  const { classe } = classificar(
+    titulo,
+    descricao,
+    valores.length > 0 || parcela.numero !== undefined
+  );
+  const nomeNaDescricao = descricao.match(/\bcliente\s*:\s*([^\n|·;,]+)/i)?.[1];
+
+  return {
+    chave: `${id ?? `sem-id-${indice + 1}`}@${inicio || 'sem-inicio'}`,
+    id,
+    titulo,
+    descricao,
+    inicio,
+    fim,
+    dataISO: local.dataISO,
+    hora: diaInteiro ? undefined : local.hora,
+    diaInteiro,
+    classe,
+    marcadoPago: /\[\s*(?:pago|paga|quitad[oa])\s*\]/i.test(titulo),
+    nomeNoEvento:
+      extrairNome(titulo) ??
+      (nomeNaDescricao ? extrairNome(nomeNaDescricao) : undefined),
+    valor: valores[0],
+    valores,
+    parcelaNumero: parcela.numero,
+    parcelaTotal: parcela.total,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Comparação de nomes
+// ---------------------------------------------------------------------------
+
+/** Igual, ou com uma única letra trocada, a mais ou a menos (5+ letras). */
+function tokenParecido(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length < 5 || b.length < 5 || Math.abs(a.length - b.length) > 1) {
+    return false;
+  }
+  const [curto, longo] = a.length <= b.length ? [a, b] : [b, a];
+  let i = 0;
+  while (i < curto.length && curto[i] === longo[i]) i += 1;
+  return curto.length === longo.length
+    ? curto.slice(i + 1) === longo.slice(i + 1)
+    : curto.slice(i) === longo.slice(i + 1);
+}
+
+function contemSequencia(texto: string[], nome: string[]): boolean {
+  if (nome.length === 0) return false;
+  return ` ${texto.join(' ')} `.includes(` ${nome.join(' ')} `);
+}
+
+type NivelNome = 'exato' | 'divergente' | 'diferente';
+
+function compararNomes(evento: string[], cadastro: string[]): NivelNome {
+  if (evento.length === 0 || cadastro.length === 0) return 'diferente';
+  if (evento.join(' ') === cadastro.join(' ')) return 'exato';
+  const [curto, longo] =
+    evento.length <= cadastro.length ? [evento, cadastro] : [cadastro, evento];
+  if (curto.length === 1) {
+    return curto[0].length >= 4 && tokenParecido(curto[0], longo[0])
+      ? 'divergente'
+      : 'diferente';
+  }
+  if (curto.every((t) => longo.some((l) => tokenParecido(t, l)))) {
+    return 'divergente';
+  }
+  return tokenParecido(evento[0], cadastro[0]) &&
+    tokenParecido(evento.at(-1)!, cadastro.at(-1)!)
+    ? 'divergente'
+    : 'diferente';
+}
+
+interface Cadastro<T> {
+  item: T;
+  tokens: string[];
+  cpf?: string;
+}
+
+interface Identificacao<T> {
+  nivel: 'exato' | 'divergente';
+  achados: Array<Cadastro<T>>;
+}
+
+function identificar<T>(
+  evento: EventoAgenda,
+  cadastros: Array<Cadastro<T>>
+): Identificacao<T> | undefined {
+  const texto = `${evento.titulo}\n${evento.descricao}`;
+  const nomeEvento = tokensNome(evento.nomeNoEvento ?? '');
+
+  const cpfs = new Set(
+    [...texto.matchAll(/(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)/g)].map((m) =>
+      m[0].replace(/\D/g, '')
+    )
+  );
+  if (cpfs.size > 0) {
+    const porCpf = cadastros.filter((c) => c.cpf && cpfs.has(c.cpf));
+    if (porCpf.length > 0) {
+      const nomeBate = porCpf.some(
+        (c) =>
+          nomeEvento.length === 0 ||
+          compararNomes(nomeEvento, c.tokens) === 'exato'
+      );
+      return { nivel: nomeBate ? 'exato' : 'divergente', achados: porCpf };
+    }
+  }
+
+  const titulo = tokensNome(evento.titulo);
+  const descricao = tokensNome(evento.descricao);
+  let exatos = cadastros.filter(
+    (c) =>
+      compararNomes(nomeEvento, c.tokens) === 'exato' ||
+      // Nome completo no título, sem sobrar outro sobrenome no evento.
+      (c.tokens.length >= 2 &&
+        contemSequencia(titulo, c.tokens) &&
+        nomeEvento.every((t) => c.tokens.includes(t))) ||
+      (nomeEvento.length === 0 &&
+        c.tokens.length >= 2 &&
+        contemSequencia(descricao, c.tokens))
+  );
+  // "Ana Lima" dentro de "Ana Lima Souza": vale o nome mais completo.
+  exatos = exatos.filter(
+    (c) =>
+      !exatos.some(
+        (o) =>
+          o.tokens.length > c.tokens.length && contemSequencia(o.tokens, c.tokens)
+      )
+  );
+  if (exatos.length > 0) return { nivel: 'exato', achados: exatos };
+
+  const parecidos = cadastros.filter(
+    (c) => compararNomes(nomeEvento, c.tokens) === 'divergente'
+  );
+  return parecidos.length > 0
+    ? { nivel: 'divergente', achados: parecidos }
+    : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Conciliação
+// ---------------------------------------------------------------------------
+
+const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const dataBR = (iso?: string) =>
+  iso ? iso.split('-').reverse().join('/') : 'data ilegível';
+
+export function chaveParcela(clienteId: string, parcelaId: string): string {
+  return `${clienteId}|${parcelaId}`;
+}
+
+function nomeDaPasta(pasta: string): string {
+  return pasta
+    .replace(/^(?:[a-z]{1,5}\s*[-–_.]?\s*\d{1,5}|\d{1,5})\s*[-–—._|:]\s*/i, '')
+    .replace(
+      /\s*[-–—_|/]\s*(?:div[oó]rcio|pens[aã]o|guarda|alimentos|invent[aá]rio|fam[ií]lia|curatela|interdi[çc][aã]o).*$/i,
+      ''
+    );
+}
+
+const situacaoPrecisaAtencao = (s: SituacaoEvento) =>
+  s === 'sem_parcela' ||
+  s === 'so_no_drive' ||
+  s === 'nao_consta' ||
+  s === 'ambiguo' ||
+  s === 'sem_nome' ||
+  s === 'sem_data';
+
+const compararTexto = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+export function hojeEmSaoPaulo(): string {
+  return dataHoraLocal(new Date().toISOString()).dataISO!;
+}
+
+export function conciliarAgenda(entrada: {
+  clientes: ClientCase[];
+  driveEtapas?: AppsScriptDriveEtapaRow[];
+  driveLido?: boolean;
+  eventos: AppsScriptCalendarEventRow[];
+  leitura: AgendaLeitura;
+  hojeISO?: string;
+}): AuditoriaAgenda {
+  const { clientes, leitura } = entrada;
+  const hoje = entrada.hojeISO ?? hojeEmSaoPaulo();
+  const driveLido = entrada.driveLido ?? true;
+  const verificavel = leitura.status === 'lida';
+
+  // 1º Planilha
+  const daPlanilha: Array<Cadastro<ClientCase>> = clientes.map((c) => {
+    const cpf = String(c.cpf ?? '').replace(/\D/g, '');
+    return {
+      item: c,
+      tokens: tokensNome(c.fullName),
+      cpf: cpf.length === 11 ? cpf : undefined,
+    };
+  });
+  // 2º Drive
+  const doDrive: Array<Cadastro<AppsScriptDriveEtapaRow>> = (
+    entrada.driveEtapas ?? []
+  ).map((d) => ({
+    item: d,
+    tokens: tokensNome(nomeDaPasta(String(d.nomePasta ?? ''))),
+  }));
+
+  // 3º Calendar
+  const eventos: EventoConciliado[] = entrada.eventos
+    .map((e, i) => ({
+      ...normalizarEventoAgenda(e, i),
+      situacao: 'indefinido' as SituacaoEvento,
+      alertas: [] as AlertaAgenda[],
+    }))
+    .sort(
+      (a, b) =>
+        compararTexto(a.dataISO ?? '', b.dataISO ?? '') ||
+        compararTexto(a.hora ?? '', b.hora ?? '') ||
+        compararTexto(a.chave, b.chave)
+    );
+
+  const eventosPorCliente = new Map<
+    string,
+    Array<{ evento: EventoConciliado; exato: boolean }>
+  >();
+  const alertar = (
+    evento: EventoConciliado,
+    codigo: CodigoAlertaAgenda,
+    mensagem: string,
+    severidade: AlertaAgenda['severidade'] = 'warning'
+  ) => evento.alertas.push({ codigo, severidade, mensagem });
+  const rotulo = (e: EventoConciliado) =>
+    `Evento "${e.titulo || 'sem título'}" (${dataBR(e.dataISO)})`;
+
+  for (const evento of eventos) {
+    if (evento.classe === 'outro') {
+      evento.situacao = 'outro_compromisso';
+      continue;
+    }
+    const cobranca = evento.classe === 'cobranca';
+    const achado = identificar(evento, daPlanilha);
+
+    // Sem indício de cobrança, só o nome exato da cliente liga o evento a ela.
+    if (!cobranca && achado?.nivel !== 'exato') {
+      const fraco = RE_COBRANCA_FRACA.test(normalizeText(evento.titulo));
+      if (fraco) {
+        evento.situacao = 'indefinido';
+        alertar(
+          evento,
+          'INDEFINIDO',
+          `${rotulo(evento)} pode ser cobrança, mas não identifica cliente da planilha.`,
+          'info'
+        );
+      } else {
+        evento.situacao = 'outro_compromisso';
+      }
+      continue;
+    }
+
+    if (achado) {
+      let candidatos = achado.achados.map((a) => a.item);
+      if (candidatos.length > 1) {
+        const comData = candidatos.filter((c) =>
+          c.installments.some((p) => p.dueDate === evento.dataISO)
+        );
+        if (comData.length > 0) candidatos = comData;
+        if (candidatos.length > 1) {
+          const comDetalhe = candidatos.filter((c) =>
+            c.installments.some(
+              (p) =>
+                p.dueDate === evento.dataISO &&
+                (valorBate(evento, p) === true ||
+                  p.installmentNumber === evento.parcelaNumero)
+            )
+          );
+          if (comDetalhe.length === 1) candidatos = comDetalhe;
+        }
+      }
+      if (candidatos.length > 1) {
+        evento.situacao = 'ambiguo';
+        const nomes = [...new Set(candidatos.map((c) => c.fullName))];
+        alertar(
+          evento,
+          'AMBIGUO',
+          `${rotulo(evento)} serve para ${candidatos.length} cadastros da planilha (${nomes
+            .slice(0, 3)
+            .join('; ')}${nomes.length > 3 ? '; …' : ''}). Complete o nome no evento.`
+        );
+        continue;
+      }
+      const cliente = candidatos[0];
+      evento.clienteId = cliente.id;
+      evento.clienteNome = cliente.fullName;
+      if (achado.nivel === 'divergente') {
+        alertar(
+          evento,
+          'NOME_DIVERGENTE',
+          `Nome no Calendar ("${evento.nomeNoEvento ?? evento.titulo}") diverge da planilha ("${cliente.fullName}"). Evento de ${dataBR(evento.dataISO)}.`
+        );
+      }
+      if (!evento.dataISO) {
+        evento.situacao = 'sem_data';
+        alertar(evento, 'SEM_DATA', `${rotulo(evento)} está sem data legível.`);
+        continue;
+      }
+      const lista = eventosPorCliente.get(cliente.id) ?? [];
+      lista.push({ evento, exato: achado.nivel === 'exato' });
+      eventosPorCliente.set(cliente.id, lista);
+      continue;
+    }
+
+    if (!evento.nomeNoEvento) {
+      evento.situacao = 'sem_nome';
+      alertar(
+        evento,
+        'SEM_NOME',
+        `${rotulo(evento)} é cobrança sem nome de cliente.`
+      );
+      continue;
+    }
+
+    const noDrive = identificar(evento, doDrive)?.achados[0]?.item;
+    if (noDrive) {
+      evento.situacao = 'so_no_drive';
+      evento.pastaDrive = String(noDrive.nomePasta ?? '').trim();
+      evento.etapaDrive = String(noDrive.etapa ?? '').trim();
+      alertar(
+        evento,
+        'SO_NO_DRIVE',
+        `${rotulo(evento)}: "${evento.nomeNoEvento}" tem pasta no Drive (${evento.etapaDrive || 'etapa não informada'}), mas não consta na planilha.`
+      );
+    } else {
+      evento.situacao = 'nao_consta';
+      alertar(
+        evento,
+        'NAO_CONSTA',
+        `${rotulo(evento)}: "${evento.nomeNoEvento}" não consta na planilha${
+          driveLido ? ' nem no Drive' : ' (o Drive não foi lido)'
+        }.`
+      );
+    }
+  }
+
+  // Um evento para uma parcela, da regra mais forte para a mais fraca.
+  const vinculosSeguros: Record<string, string> = {};
+  const parcelasPendentes: ParcelaPendenteAgenda[] = [];
+
+  for (const cliente of clientes) {
+    const doCliente = eventosPorCliente.get(cliente.id) ?? [];
+    // Dois cadastros com o mesmo ID não podem disputar os mesmos eventos.
+    eventosPorCliente.delete(cliente.id);
+    const livres = new Set(doCliente);
+    const parcelas = cliente.isCanceled
+      ? []
+      : [...cliente.installments].sort(
+          (a, b) =>
+            Number(Boolean(a.paidDate)) - Number(Boolean(b.paidDate)) ||
+            compararTexto(a.dueDate, b.dueDate) ||
+            a.installmentNumber - b.installmentNumber ||
+            compararTexto(a.id, b.id)
+        );
+    const eventoDaParcela = new Map<Installment, EventoConciliado>();
+
+    const casar = (
+      regra: (e: EventoConciliado, p: Installment) => boolean,
+      aceitaIndefinido = false
+    ) => {
+      for (const parcela of parcelas) {
+        if (eventoDaParcela.has(parcela)) continue;
+        let melhor: (typeof doCliente)[number] | undefined;
+        for (const candidato of livres) {
+          const { evento } = candidato;
+          if (evento.classe === 'indefinido' && !(aceitaIndefinido && !parcela.paidDate)) {
+            continue;
+          }
+          if (!regra(evento, parcela)) continue;
+          if (
+            !melhor ||
+            distanciaDias(evento.dataISO!, parcela.dueDate) <
+              distanciaDias(melhor.evento.dataISO!, parcela.dueDate)
+          ) {
+            melhor = candidato;
+          }
+        }
+        if (!melhor) continue;
+        livres.delete(melhor);
+        eventoDaParcela.set(parcela, melhor.evento);
+        melhor.evento.parcelaId = parcela.id;
+        if (
+          melhor.exato &&
+          melhor.evento.id &&
+          melhor.evento.dataISO === parcela.dueDate
+        ) {
+          vinculosSeguros[chaveParcela(cliente.id, parcela.id)] = melhor.evento.id;
+        }
+      }
+    };
+
+    const mesmaData = (e: EventoConciliado, p: Installment) =>
+      e.dataISO === p.dueDate;
+    const mesmoNumero = (e: EventoConciliado, p: Installment) =>
+      e.parcelaNumero === p.installmentNumber;
+    casar((e, p) => Boolean(p.calendarEventId) && e.id === p.calendarEventId);
+    casar((e, p) => mesmaData(e, p) && mesmoNumero(e, p));
+    casar((e, p) => mesmaData(e, p) && valorBate(e, p) === true);
+    casar(mesmaData, true);
+    casar(
+      (e, p) =>
+        mesmoNumero(e, p) &&
+        distanciaDias(e.dataISO!, p.dueDate) <= MAX_DIAS_MESMA_PARCELA
+    );
+    casar(
+      (e, p) =>
+        e.parcelaNumero === undefined &&
+        distanciaDias(e.dataISO!, p.dueDate) <= MAX_DIAS_PROXIMIDADE
+    );
+
+    for (const [parcela, evento] of eventoDaParcela) {
+      const ref = `${cliente.fullName}, parcela ${parcela.installmentNumber}/${parcela.totalInstallments}`;
+      if (evento.dataISO !== parcela.dueDate) {
+        alertar(
+          evento,
+          'DATA_DIVERGENTE',
+          `${ref}: vence em ${dataBR(parcela.dueDate)} na planilha, mas o evento está em ${dataBR(evento.dataISO)}.`
+        );
+      }
+      if (valorBate(evento, parcela) === false) {
+        alertar(
+          evento,
+          'VALOR_DIVERGENTE',
+          `${ref}: planilha ${brl.format(parcela.amount)}, Calendar ${brl.format(evento.valor!)}.`
+        );
+      }
+      if (
+        evento.parcelaNumero !== undefined &&
+        evento.parcelaNumero !== parcela.installmentNumber
+      ) {
+        alertar(
+          evento,
+          'PARCELA_DIVERGENTE',
+          `${ref}: o evento de ${dataBR(evento.dataISO)} indica parcela ${evento.parcelaNumero}${evento.parcelaTotal ? `/${evento.parcelaTotal}` : ''}.`
+        );
+      }
+      if (evento.marcadoPago && !parcela.paidDate) {
+        alertar(
+          evento,
+          'PAGO_SO_NA_AGENDA',
+          `${ref}: marcada como PAGA no Calendar e em aberto na planilha. A planilha prevalece; confira o pagamento.`
+        );
+      }
+      if (!evento.marcadoPago && parcela.paidDate && evento.dataISO! >= hoje) {
+        alertar(
+          evento,
+          'PARCELA_JA_PAGA',
+          `${ref}: quitada na planilha, mas o evento de cobrança de ${dataBR(evento.dataISO)} continua aberto. Não cobrar.`
+        );
+      }
+      evento.situacao = evento.alertas.length
+        ? 'conciliado_com_divergencia'
+        : 'conciliado';
+    }
+
+    for (const { evento } of livres) {
+      if (evento.classe === 'indefinido') {
+        evento.situacao = 'indefinido';
+        alertar(
+          evento,
+          'INDEFINIDO',
+          `${rotulo(evento)} cita ${cliente.fullName}, sem indicar cobrança e sem parcela pendente nessa data.`,
+          'info'
+        );
+        continue;
+      }
+      evento.situacao = 'sem_parcela';
+      if (cliente.isCanceled) {
+        alertar(
+          evento,
+          'CLIENTE_CANCELADA',
+          `${rotulo(evento)}: ${cliente.fullName} está cancelada na planilha.`,
+          evento.dataISO! >= hoje ? 'warning' : 'info'
+        );
+        continue;
+      }
+      const repetido = parcelas.some(
+        (p) => p.dueDate === evento.dataISO && eventoDaParcela.has(p)
+      );
+      alertar(
+        evento,
+        'SEM_PARCELA',
+        `${rotulo(evento)}: ${cliente.fullName} ${
+          repetido
+            ? 'já tem outro evento para a parcela dessa data (duplicado)'
+            : 'não tem parcela correspondente na planilha'
+        }${
+          !repetido && (cliente.undatedBalance ?? 0) > 0
+            ? `. Há ${brl.format(cliente.undatedBalance!)} sem data confirmada na planilha`
+            : ''
+        }.`
+      );
+    }
+
+    for (const parcela of parcelas) {
+      if (parcela.paidDate) continue;
+      const evento = eventoDaParcela.get(parcela);
+      const foraDoPeriodo =
+        (leitura.de && parcela.dueDate < leitura.de) ||
+        (leitura.ate && parcela.dueDate > leitura.ate);
+      parcelasPendentes.push({
+        clienteId: cliente.id,
+        clienteNome: cliente.fullName,
+        parcelaId: parcela.id,
+        numero: parcela.installmentNumber,
+        total: parcela.totalInstallments,
+        vencimento: parcela.dueDate,
+        eventoChave: evento?.chave,
+        situacao:
+          // Evento recém-criado pelo próprio Flow ainda não voltou na leitura.
+          evento || parcela.calendarEventId
+            ? 'com_evento'
+            : !verificavel
+              ? 'nao_verificada'
+              : foraDoPeriodo
+                ? 'fora_do_periodo'
+                : 'sem_evento',
+      });
+    }
+  }
+
+  const contarEventos = (f: (e: EventoConciliado) => boolean) =>
+    eventos.filter(f).length;
+  const contarParcelas = (s: SituacaoParcelaAgenda) =>
+    parcelasPendentes.filter((p) => p.situacao === s).length;
+
+  return {
+    leitura,
+    verificavel,
+    driveLido,
+    totais: {
+      eventosLidos: eventos.length,
+      cobrancas: contarEventos((e) => e.classe === 'cobranca'),
+      conciliados: contarEventos((e) => e.situacao === 'conciliado'),
+      conciliadosComDivergencia: contarEventos(
+        (e) => e.situacao === 'conciliado_com_divergencia'
+      ),
+      semCorrespondencia: contarEventos((e) => situacaoPrecisaAtencao(e.situacao)),
+      indefinidos: contarEventos((e) => e.situacao === 'indefinido'),
+      outrosCompromissos: contarEventos(
+        (e) => e.situacao === 'outro_compromisso'
+      ),
+      alertas: eventos.reduce((n, e) => n + e.alertas.length, 0),
+      parcelasPendentes: parcelasPendentes.length,
+      parcelasComEvento: contarParcelas('com_evento'),
+      parcelasSemEvento: contarParcelas('sem_evento'),
+      parcelasForaDoPeriodo: contarParcelas('fora_do_periodo'),
+      parcelasNaoVerificadas: contarParcelas('nao_verificada'),
+    },
+    eventos,
+    parcelasPendentes,
+    vinculosSeguros,
+  };
+}
+
+/** true = bate; false = diverge; undefined = o evento não informa valor. */
+function valorBate(evento: EventoAgenda, parcela: Installment): boolean | undefined {
+  if (evento.valores.length === 0) return undefined;
+  const esperados = [parcela.amount, parcela.remainingAmount]
+    .filter((v): v is number => typeof v === 'number' && v > 0)
+    .map(toCents);
+  return evento.valores.some((v) => esperados.includes(toCents(v)));
+}
+
+// ---------------------------------------------------------------------------
+// Apresentação (mesmos textos na auditoria da tela e no contexto da Dona)
+// ---------------------------------------------------------------------------
+
+/** Aviso obrigatório quando a agenda não foi lida por inteiro. */
+export function avisoLeituraAgenda(
+  auditoria: AuditoriaAgenda | undefined
+): string | undefined {
+  if (!auditoria || auditoria.verificavel) return undefined;
+  const { status, motivo } = auditoria.leitura;
+  const base = {
+    parcial: 'O Google Calendar foi lido só em parte.',
+    falhou: 'A leitura do Google Calendar falhou.',
+    nao_configurada: 'O Google Calendar não está ligado nesta leitura.',
+    nao_confirmada: 'A leitura do Google Calendar não foi confirmada.',
+    lida: '',
+  }[status];
+  const n = auditoria.totais.parcelasNaoVerificadas;
+  return `${base}${motivo ? ` ${motivo}` : ''}${
+    n > 0 ? ` ${n} parcela(s) pendente(s) sem conferência na agenda.` : ''
+  }`;
+}
+
+/** Alertas em ordem de importância: graves antes, futuros antes de passados. */
+export function listarAlertasAgenda(
+  auditoria: AuditoriaAgenda | undefined,
+  hojeISO: string
+): Array<AlertaAgenda & { evento: EventoConciliado }> {
+  if (!auditoria) return [];
+  const peso = (a: AlertaAgenda, e: EventoConciliado) =>
+    (a.severidade === 'warning' ? 0 : 2) +
+    (!e.dataISO || e.dataISO >= hojeISO ? 0 : 1);
+  return auditoria.eventos
+    .flatMap((evento) => evento.alertas.map((a) => ({ ...a, evento })))
+    .sort(
+      (a, b) =>
+        peso(a, a.evento) - peso(b, b.evento) ||
+        compararTexto(a.evento.dataISO ?? '', b.evento.dataISO ?? '') ||
+        compararTexto(a.evento.chave, b.evento.chave) ||
+        compararTexto(a.codigo, b.codigo)
+    );
+}

@@ -20,9 +20,16 @@
 
 var SPREADSHEET_ID = '10_jWd4C2yZvaayKLKk7EiTO8Xo5-80uDKVziiUQ0LSc';
 var DRIVE_ROOT_FOLDER_NAME = 'Clientes Tráfego Pago';
+var VERSAO_CONTRATO = '2.2-agenda-auditada';
 var SHARED_SECRET_PROPERTY = 'APPS_SCRIPT_SHARED_SECRET';
 var CALENDAR_DAYS_BACK = 60;
 var CALENDAR_DAYS_FORWARD = 180;
+var CALENDAR_MAX_DAYS_BACK = 730;
+var CALENDAR_MAX_DAYS_FORWARD = 1095;
+var CALENDAR_MARGIN_DAYS = 10;
+var CALENDAR_TIMEZONE = 'America/Sao_Paulo';
+// Opcional: ID da agenda de cobranças. Sem ele, vale a agenda principal da conta.
+var CALENDAR_ID_PROPERTY = 'CALENDAR_ID';
 var MAX_DRIVE_FILE_BYTES = 12 * 1024 * 1024; // 12 MB
 var MAX_DRIVE_TEXT_CHARS = 100000;
 var MAX_FOLDER_TRAVERSAL_DEPTH = 12;
@@ -81,6 +88,17 @@ function doGet(e) {
       return jsonResponse_(lerArquivoDrive_(String(params.fileId || '').trim()));
     }
 
+    if (acao === 'lerAgenda') {
+      var somenteAgenda = lerEventosAgenda_(periodoInformado_(params));
+      return jsonResponse_({
+        versaoContrato: VERSAO_CONTRATO,
+        geradoEm: new Date().toISOString(),
+        eventosAgenda: somenteAgenda.eventos,
+        agendaLeitura: somenteAgenda.leitura,
+      });
+    }
+
+    // Ordem obrigatória: 1º planilha, 2º Drive, 3º Calendar.
     var ss = getOfficialSpreadsheet_();
     var clientes = lerAbaClientes_(ss);
     var parcelas = lerAbaCobrancas_(ss);
@@ -89,10 +107,10 @@ function doGet(e) {
     var zapsignConferencia = lerAbaZapSign_(ss);
     var dashboard = lerAbaDashboard_(ss, parcelas, pagamentos);
     var driveEtapas = lerPastasDrive_();
-    var eventosAgenda = lerEventosAgenda_();
+    var agenda = lerEventosAgenda_(calcularPeriodoAgenda_(parcelas));
 
     return jsonResponse_({
-      versaoContrato: '2.1-ssot-hardened',
+      versaoContrato: VERSAO_CONTRATO,
       geradoEm: new Date().toISOString(),
       dashboard: dashboard,
       clientes: clientes,
@@ -101,7 +119,8 @@ function doGet(e) {
       contratos: contratos,
       zapsignConferencia: zapsignConferencia,
       driveEtapas: driveEtapas,
-      eventosAgenda: eventosAgenda,
+      eventosAgenda: agenda.eventos,
+      agendaLeitura: agenda.leitura,
     });
   } catch (err) {
     return jsonResponse_({
@@ -488,31 +507,116 @@ function lerPastasDrive_() {
   return result;
 }
 
-/**
- * Lê eventos de cobrança no Google Calendar principal (somente leitura).
- */
-function lerEventosAgenda_() {
-  var out = [];
-  var cal = CalendarApp.getDefaultCalendar();
-  if (!cal) return out;
+function diaISO_(date) {
+  return Utilities.formatDate(date, CALENDAR_TIMEZONE, 'yyyy-MM-dd');
+}
 
-  var now = new Date();
-  var start = new Date(now.getTime() - CALENDAR_DAYS_BACK * 86400000);
-  var end = new Date(now.getTime() + CALENDAR_DAYS_FORWARD * 86400000);
-  var events = cal.getEvents(start, end);
+function somarDias_(date, dias) {
+  return new Date(date.getTime() + dias * 86400000);
+}
 
-  for (var i = 0; i < events.length; i++) {
-    var ev = events[i];
-    out.push({
-      id: ev.getId(),
-      titulo: ev.getTitle(),
-      inicio: ev.getStartTime().toISOString(),
-      fim: ev.getEndTime().toISOString(),
-      descricao: ev.getDescription() || '',
-    });
+/** Aceita só datas AAAA-MM-DD vindas do servidor; o resto cai no período padrão. */
+function periodoInformado_(params) {
+  var de = String((params && params.de) || '');
+  var ate = String((params && params.ate) || '');
+  var valido = /^\d{4}-\d{2}-\d{2}$/;
+  if (!valido.test(de) || !valido.test(ate) || de > ate) {
+    return calcularPeriodoAgenda_([]);
   }
+  return limitarPeriodo_(de, ate);
+}
 
-  return out;
+function limitarPeriodo_(de, ate) {
+  var hoje = new Date();
+  var piso = diaISO_(somarDias_(hoje, -CALENDAR_MAX_DAYS_BACK));
+  var teto = diaISO_(somarDias_(hoje, CALENDAR_MAX_DAYS_FORWARD));
+  return { de: de < piso ? piso : de, ate: ate > teto ? teto : ate };
+}
+
+/** Período que cobre todas as parcelas em aberto da aba "Cobranças". */
+function calcularPeriodoAgenda_(parcelas) {
+  var hoje = new Date();
+  var de = diaISO_(somarDias_(hoje, -CALENDAR_DAYS_BACK));
+  var ate = diaISO_(somarDias_(hoje, CALENDAR_DAYS_FORWARD));
+  for (var i = 0; i < parcelas.length; i++) {
+    var venc = String(parcelas[i].vencimento || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(venc) || !(parcelas[i].faltaReceber > 0)) continue;
+    var base = new Date(venc + 'T12:00:00-03:00');
+    var antes = diaISO_(somarDias_(base, -CALENDAR_MARGIN_DAYS));
+    var depois = diaISO_(somarDias_(base, CALENDAR_MARGIN_DAYS));
+    if (antes < de) de = antes;
+    if (depois > ate) ate = depois;
+  }
+  return limitarPeriodo_(de, ate);
+}
+
+/**
+ * Lê a agenda de cobranças (somente leitura) e informa como a leitura terminou.
+ * Falha volta em `leitura.status`: nunca como lista vazia sem explicação.
+ */
+function lerEventosAgenda_(periodo) {
+  var leitura = { status: 'lida', de: periodo.de, ate: periodo.ate };
+  var out = [];
+  try {
+    var calendarId = String(
+      PropertiesService.getScriptProperties().getProperty(CALENDAR_ID_PROPERTY) || ''
+    ).trim();
+    var cal = calendarId
+      ? CalendarApp.getCalendarById(calendarId)
+      : CalendarApp.getDefaultCalendar();
+    if (!cal) {
+      leitura.status = 'falhou';
+      leitura.motivo = 'Agenda não encontrada ou sem acesso para a conta do Apps Script.';
+      return { eventos: out, leitura: leitura };
+    }
+
+    var events = cal.getEvents(
+      new Date(periodo.de + 'T00:00:00-03:00'),
+      new Date(periodo.ate + 'T23:59:59-03:00')
+    );
+    var ilegiveis = 0;
+    for (var i = 0; i < events.length; i++) {
+      try {
+        out.push(serializarEvento_(events[i]));
+      } catch (erroEvento) {
+        ilegiveis += 1;
+      }
+    }
+    if (ilegiveis > 0) {
+      leitura.status = 'parcial';
+      leitura.motivo = ilegiveis + ' evento(s) não puderam ser lidos.';
+    }
+  } catch (erroAgenda) {
+    leitura.status = out.length > 0 ? 'parcial' : 'falhou';
+    leitura.motivo = 'O Google Calendar recusou ou interrompeu a leitura.';
+  }
+  return { eventos: out, leitura: leitura };
+}
+
+/** Data e hora no fuso de São Paulo; dia inteiro sai só com a data. */
+function serializarEvento_(ev) {
+  var diaInteiro = ev.isAllDayEvent();
+  // Em dia inteiro o Google devolve a meia-noite do fuso do script.
+  var fuso = diaInteiro
+    ? Session.getScriptTimeZone() || CALENDAR_TIMEZONE
+    : CALENDAR_TIMEZONE;
+  var formato = diaInteiro ? 'yyyy-MM-dd' : "yyyy-MM-dd'T'HH:mm:ssXXX";
+  return {
+    id: ev.getId(),
+    titulo: ev.getTitle() || '',
+    inicio: Utilities.formatDate(
+      diaInteiro ? ev.getAllDayStartDate() : ev.getStartTime(),
+      fuso,
+      formato
+    ),
+    fim: Utilities.formatDate(
+      diaInteiro ? ev.getAllDayEndDate() : ev.getEndTime(),
+      fuso,
+      formato
+    ),
+    descricao: ev.getDescription() || '',
+    diaInteiro: diaInteiro,
+  };
 }
 
 /**

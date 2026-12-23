@@ -308,6 +308,21 @@ export interface AppsScriptCalendarEventRow {
   inicio?: string;
   fim?: string;
   descricao?: string;
+  diaInteiro?: boolean;
+}
+
+/** Como terminou a leitura da agenda. Agenda não lida não é agenda vazia. */
+export interface AgendaLeitura {
+  status: 'lida' | 'parcial' | 'falhou' | 'nao_configurada' | 'nao_confirmada';
+  /** Período lido (AAAA-MM-DD, São Paulo). */
+  de?: string;
+  ate?: string;
+  motivo?: string;
+}
+
+export interface DriveLeitura {
+  status: 'lido' | 'falhou' | 'nao_configurado';
+  motivo?: string;
 }
 
 export interface AppsScriptPayload {
@@ -319,6 +334,10 @@ export interface AppsScriptPayload {
   zapsignConferencia?: AppsScriptZapSignRefRow[];
   driveEtapas?: AppsScriptDriveEtapaRow[];
   eventosAgenda?: AppsScriptCalendarEventRow[];
+  agendaLeitura?: AgendaLeitura;
+  driveLeitura?: DriveLeitura;
+  versaoContrato?: string;
+  geradoEm?: string;
 }
 
 export interface AppsScriptSyncResult {

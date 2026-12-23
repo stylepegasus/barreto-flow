@@ -31,6 +31,8 @@ import type {
   PortfolioHealthReport,
   RowParseIssue,
 } from '../utils/appsScriptMapper';
+import { avisoLeituraAgenda } from '../utils/agendaCobrancas';
+import { AgendaAuditPanel } from './AgendaAuditPanel';
 import {
   calculateDashboardKPIs,
   calculateMonthlyChartData,
@@ -164,8 +166,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const missingCalendarEventsCount =
     healthReport?.missingCalendarEventsCount ?? 0;
   const clientsWithWarningsCount = healthReport?.clientsWithWarningsCount ?? 0;
+  const calendarAudit = healthReport?.calendarAudit;
+  const calendarNotRead = Boolean(avisoLeituraAgenda(calendarAudit));
+  const calendarAlertsCount = calendarAudit?.totais.alertas ?? 0;
+  const driveUnavailable = healthReport?.driveUnavailable;
   const hasIntegrityAlerts =
-    effectiveParseIssues.length > 0 || clientsWithWarningsCount > 0;
+    effectiveParseIssues.length > 0 ||
+    clientsWithWarningsCount > 0 ||
+    calendarNotRead ||
+    calendarAlertsCount > 0 ||
+    Boolean(driveUnavailable);
 
   const auditItems: ZapSignCrossReferenceItem[] = useMemo(() => {
     if (unmatchedZapSignItems) return unmatchedZapSignItems;
@@ -494,6 +504,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           : 'parcelas pendentes sem evento no Calendar'
                       }`
                     : null,
+                  calendarAlertsCount > 0
+                    ? `${calendarAlertsCount} ${
+                        calendarAlertsCount === 1
+                          ? 'alerta em evento do Calendar'
+                          : 'alertas em eventos do Calendar'
+                      }`
+                    : null,
+                  calendarNotRead ? 'agenda NÃO conferida' : null,
+                  driveUnavailable ? 'Drive NÃO lido' : null,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -556,6 +575,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     ))}
                   </ul>
                 </div>
+              )}
+
+              {driveUnavailable && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-red-700/25 bg-red-50 px-3 py-2 text-[11px] font-medium text-red-900"
+                >
+                  {driveUnavailable} As pastas das clientes não foram conferidas.
+                </p>
+              )}
+
+              {calendarAudit && (
+                <AgendaAuditPanel auditoria={calendarAudit} todayISO={todayISO} />
               )}
 
               {healthReport && clientsWithWarningsCount > 0 && (

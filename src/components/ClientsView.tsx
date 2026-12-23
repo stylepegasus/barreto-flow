@@ -614,6 +614,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             const calendarWarnings = clientWarnings.filter(
               (w) => w.code === 'MISSING_CALENDAR_EVENT'
             );
+            const calendarDivergences = clientWarnings.filter(
+              (w) =>
+                w.code === 'CALENDAR_DIVERGENCE' ||
+                w.code === 'ORPHAN_CALENDAR_EVENT'
+            );
             const sheetRowWarnings = clientWarnings.filter(
               (w) => w.code === 'CORRUPTED_SHEET_ROW'
             );
@@ -718,6 +723,19 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               {calendarWarnings.length === 1
                                 ? '1 parcela sem evento no Calendar'
                                 : `${calendarWarnings.length} parcelas sem evento no Calendar`}
+                            </span>
+                          )}
+                          {calendarDivergences.length > 0 && (
+                            <span
+                              title={calendarDivergences
+                                .map((w) => w.message)
+                                .join(' | ')}
+                              className="inline-flex items-center gap-1 rounded border border-amber-700/25 bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-900 tabular-nums"
+                            >
+                              <CalendarDays className="h-3 w-3 text-amber-700" />
+                              {calendarDivergences.length === 1
+                                ? '1 divergência no Calendar'
+                                : `${calendarDivergences.length} divergências no Calendar`}
                             </span>
                           )}
                           {sheetRowWarnings.length > 0 && (

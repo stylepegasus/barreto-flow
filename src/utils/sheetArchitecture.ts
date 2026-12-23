@@ -1,5 +1,6 @@
 import {
   DRIVE_STAGES,
+  type AgendaLeitura,
   type AppsScriptCalendarEventRow,
   type AppsScriptClientRow,
   type AppsScriptContractRow,
@@ -12,6 +13,7 @@ import {
   type ClientCase,
   type DriveArchitectureSummary,
   type DriveFolderNode,
+  type DriveLeitura,
   type DriveStage,
   type Installment,
   type PaymentModality,
@@ -1141,6 +1143,8 @@ export function buildAppsScriptPayloadFromSheetTabs(
   options?: {
     driveEtapas?: AppsScriptDriveEtapaRow[];
     calendarEvents?: AppsScriptCalendarEventRow[];
+    agendaLeitura?: AgendaLeitura;
+    driveLeitura?: DriveLeitura;
     todayISO?: string;
   }
 ): AppsScriptPayload {
@@ -1417,5 +1421,7 @@ export function buildAppsScriptPayloadFromSheetTabs(
     zapsignConferencia,
     driveEtapas: options?.driveEtapas ?? [],
     eventosAgenda: options?.calendarEvents ?? [],
+    agendaLeitura: options?.agendaLeitura,
+    driveLeitura: options?.driveLeitura,
   };
 }

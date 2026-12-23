@@ -1,4 +1,5 @@
 import type {
+  AgendaLeitura,
   AppsScriptSyncResult,
   ClientCase,
   DriveArchitectureSummary,
@@ -22,6 +23,8 @@ import {
   mapAppsScriptPayload,
   type EnrichedAppsScriptSyncResult,
 } from '../utils/appsScriptMapper.ts';
+import { lerAgendaGoogle } from '../utils/agendaCalendarApi.ts';
+import { calcularPeriodoAgenda, hojeEmSaoPaulo } from '../utils/agendaCobrancas.ts';
 
 const WORKSPACE_SYNC_TIMEOUT_MS = 75_000;
 const SWR_DEFAULT_FRESH_TTL_MS = 60_000; // 60s fresh
@@ -65,6 +68,7 @@ export interface WorkspaceRuntimeStatus {
   pagamentosCount: number;
   driveFilesCount: number;
   calendarEventsCount: number;
+  calendarRead?: AgendaLeitura | null;
   integrations: {
     googleCloudNative: {
       configured: boolean;
@@ -465,13 +469,39 @@ export async function inspectAndFetchGoogleSheet(
       urlPasta,
       arquivos: [],
     }));
-    const relationalPayload = buildAppsScriptPayloadFromSheetTabs(
-      tabRowsByTitle,
+    // Planilha e Drive já lidos; a agenda vem por último, no período das
+    // parcelas em aberto da própria planilha.
+    const hojeISO = hojeEmSaoPaulo();
+    const planilha = buildAppsScriptPayloadFromSheetTabs(tabRowsByTitle, {
+      driveEtapas: driveEtapasFromSummary,
+      driveLeitura:
+        driveEtapasFromSummary.length > 0
+          ? { status: 'lido' }
+          : {
+              status: 'falhou',
+              motivo: 'Nenhuma pasta de cliente foi localizada no Google Drive.',
+            },
+      todayISO: hojeISO,
+    });
+    const agenda = await lerAgendaGoogle({
+      buscar: (url, init) => fetch(url, init),
+      accessToken,
+      calendarId: 'primary',
+      periodo: calcularPeriodoAgenda(
+        (planilha.parcelas ?? [])
+          .filter((p) => Number(p.faltaReceber ?? 0) > 0)
+          .map((p) => p.vencimento),
+        hojeISO
+      ),
+    });
+    const relationalSync = mapAppsScriptPayload(
       {
-        driveEtapas: driveEtapasFromSummary,
-      }
+        ...planilha,
+        eventosAgenda: agenda.eventos,
+        agendaLeitura: agenda.leitura,
+      },
+      hojeISO
     );
-    const relationalSync = mapAppsScriptPayload(relationalPayload);
     const activeTabTitle =
       tabs.find((t) => normalizeText(t.title) === 'clientes')?.title ??
       chooseBestClientsTab(tabs)?.title ??

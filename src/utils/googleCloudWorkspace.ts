@@ -11,11 +11,15 @@
  */
 
 import type {
+  AgendaLeitura,
   AppsScriptCalendarEventRow,
   AppsScriptDriveEtapaRow,
   AppsScriptPayload,
   DriveFileContentResponse,
+  DriveLeitura,
 } from '../types/honorarios.ts';
+import { lerAgendaGoogle } from './agendaCalendarApi.ts';
+import { calcularPeriodoAgenda, hojeEmSaoPaulo } from './agendaCobrancas.ts';
 import {
   ALLOWED_ASSISTANT_DOCUMENT_MIMES,
   MAX_DOCUMENT_BASE64_CHARS,
@@ -380,60 +384,18 @@ async function fetchDriveEtapasNative(
   return etapasOut.filter(Boolean);
 }
 
-async function fetchCalendarEventsNative(
-  accessToken: string,
-  calendarId: string
-): Promise<AppsScriptCalendarEventRow[]> {
-  if (!calendarId) return [];
-  const now = Date.now();
-  const timeMin = new Date(now - 60 * 86_400_000).toISOString();
-  const timeMax = new Date(now + 180 * 86_400_000).toISOString();
-  const qs = new URLSearchParams({
-    timeMin,
-    timeMax,
-    singleEvents: 'true',
-    orderBy: 'startTime',
-    maxResults: '500',
-  });
-
-  const res = await fetchWithTimeout(
-    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${qs.toString()}`,
-    {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Accept: 'application/json',
-      },
-    },
-    GOOGLE_API_TIMEOUT_MS
-  );
-  if (!res.ok) {
-    throw new Error(`CALENDAR_API_HTTP_${res.status}`);
-  }
-  const json = (await res.json()) as {
-    items?: Array<{
-      id?: string;
-      summary?: string;
-      description?: string;
-      start?: { dateTime?: string; date?: string };
-      end?: { dateTime?: string; date?: string };
-    }>;
-  };
-  return (json.items ?? []).map((ev) => ({
-    id: String(ev.id ?? ''),
-    titulo: String(ev.summary ?? ''),
-    inicio: String(ev.start?.dateTime ?? ev.start?.date ?? ''),
-    fim: String(ev.end?.dateTime ?? ev.end?.date ?? ''),
-    descricao: String(ev.description ?? ''),
-  }));
-}
-
 export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
   spreadsheetId: string;
   driveRootFolderId?: string;
   calendarId?: string;
   todayISO?: string;
   accessTokenOverride?: string;
-}): Promise<{ payload: AppsScriptPayload; calendarIncluded: boolean }> {
+}): Promise<{
+  payload: AppsScriptPayload;
+  calendarIncluded: boolean;
+  /** Período que a agenda precisa cobrir, derivado das parcelas em aberto. */
+  periodoAgenda: { de: string; ate: string };
+}> {
   const token = await getGoogleCloudWorkspaceAccessToken(
     options.accessTokenOverride
   );
@@ -441,25 +403,82 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
     throw new Error('GCP_ADC_TOKEN_UNAVAILABLE');
   }
 
-  const [tabRowsByTitle, driveEtapas, calendarResult] = await Promise.all([
-    fetchSheetsRelationalTabs(token, options.spreadsheetId),
-    options.driveRootFolderId
-      ? fetchDriveEtapasNative(token, options.driveRootFolderId).catch(() => [])
-      : Promise.resolve([]),
-    options.calendarId
-      ? fetchCalendarEventsNative(token, options.calendarId)
-          .then((events) => ({ events, ok: true }))
-          .catch(() => ({ events: [] as AppsScriptCalendarEventRow[], ok: false }))
-      : Promise.resolve({ events: [] as AppsScriptCalendarEventRow[], ok: false }),
-  ]);
-
-  const payload = buildAppsScriptPayloadFromSheetTabs(tabRowsByTitle, {
-    driveEtapas,
-    calendarEvents: calendarResult.events,
+  // 1º Planilha: sem ela não há carteira, então o erro sobe.
+  const tabRowsByTitle = await fetchSheetsRelationalTabs(
+    token,
+    options.spreadsheetId
+  );
+  const planilha = buildAppsScriptPayloadFromSheetTabs(tabRowsByTitle, {
     todayISO: options.todayISO,
   });
 
-  return { payload, calendarIncluded: calendarResult.ok };
+  // 2º Drive: a falha é informada, não vira "pasta inexistente".
+  let driveEtapas: AppsScriptDriveEtapaRow[] = [];
+  let driveLeitura: DriveLeitura = {
+    status: 'nao_configurado',
+    motivo: 'A pasta raiz do Google Drive não está configurada no servidor.',
+  };
+  if (options.driveRootFolderId) {
+    try {
+      driveEtapas = await fetchDriveEtapasNative(
+        token,
+        options.driveRootFolderId
+      );
+      driveLeitura =
+        driveEtapas.length > 0
+          ? { status: 'lido' }
+          : {
+              status: 'falhou',
+              motivo:
+                'O Google Drive não devolveu nenhuma pasta de cliente. Confira a pasta raiz e o compartilhamento.',
+            };
+    } catch (err: unknown) {
+      const codigo =
+        err instanceof Error ? err.message.match(/HTTP_(\d{3})/)?.[1] : undefined;
+      driveLeitura = {
+        status: 'falhou',
+        motivo: `A leitura do Google Drive falhou${codigo ? ` (HTTP ${codigo})` : ''}.`,
+      };
+    }
+  }
+
+  // 3º Calendar: período definido pelos vencimentos em aberto da planilha.
+  const periodoAgenda = calcularPeriodoAgenda(
+    (planilha.parcelas ?? [])
+      .filter((p) => Number(p.faltaReceber ?? 0) > 0)
+      .map((p) => p.vencimento),
+    options.todayISO ?? hojeEmSaoPaulo()
+  );
+  const agenda: {
+    eventos: AppsScriptCalendarEventRow[];
+    leitura: AgendaLeitura;
+  } = options.calendarId
+    ? await lerAgendaGoogle({
+        buscar: (url, init) =>
+          fetchWithTimeout(url, init, GOOGLE_API_TIMEOUT_MS),
+        accessToken: token,
+        calendarId: options.calendarId,
+        periodo: periodoAgenda,
+      })
+    : {
+        eventos: [],
+        leitura: {
+          status: 'nao_configurada',
+          motivo: 'GOOGLE_CALENDAR_ID não está definido no servidor.',
+        },
+      };
+
+  return {
+    payload: {
+      ...planilha,
+      driveEtapas,
+      driveLeitura,
+      eventosAgenda: agenda.eventos,
+      agendaLeitura: agenda.leitura,
+    },
+    calendarIncluded: agenda.leitura.status === 'lida',
+    periodoAgenda,
+  };
 }
 
 async function isDriveFileInsideRootNative(

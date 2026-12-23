@@ -31,6 +31,8 @@ interface SettingsViewProps {
   syncMessage: { type: 'success' | 'error'; text: string } | null;
   architectureSnapshot: WorkspaceArchitectureSnapshot | null;
   appsScriptSummary: AppsScriptSyncResult['summary'] | null;
+  /** false quando a última leitura não conseguiu conferir a agenda. */
+  agendaLida?: boolean;
   runtimeStatus?: WorkspaceRuntimeStatus | null;
   isLoadingRuntimeStatus?: boolean;
   onRefreshRuntimeStatus?: () => void;
@@ -55,6 +57,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   syncMessage,
   architectureSnapshot,
   appsScriptSummary,
+  agendaLida,
   runtimeStatus,
   isLoadingRuntimeStatus = false,
   onRefreshRuntimeStatus,
@@ -682,7 +685,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="rounded-md bg-card px-3 py-2 border border-ink/10">
                 <p className="text-ink/60">Eventos Agenda</p>
                 <p className="mt-0.5 text-sm font-bold text-ink tabular-nums">
-                  {appsScriptSummary.eventosAgendaCount}
+                  {agendaLida === false
+                    ? 'Não conferida'
+                    : appsScriptSummary.eventosAgendaCount}
                 </p>
               </div>
             </div>

@@ -28,7 +28,11 @@ import {
   type AssistantDocumentAttachment,
   type AssistantHistoryTurn,
 } from './src/utils/assistantContext.ts';
-import type { ZapSignSignedDoc } from './src/types/honorarios.ts';
+import type {
+  AppsScriptPayload,
+  ZapSignSignedDoc,
+} from './src/types/honorarios.ts';
+import { resolverLeituraAgenda } from './src/utils/agendaCobrancas.ts';
 import {
   isExcludedZapSignFolder,
   matchZapSignToClients,
@@ -66,6 +70,8 @@ const WORKSPACE_CACHE_FRESH_TTL_MS = 15_000;
 const WORKSPACE_CACHE_STALE_TTL_MS = 60 * 60_000;
 const WORKSPACE_CACHE_MAX_ENTRIES = 4;
 const WORKSPACE_FETCH_TIMEOUT_MS = 90_000;
+const AGENDA_FETCH_TIMEOUT_MS = 15_000;
+const AGENDA_COOLDOWN_MS = 15 * 60_000;
 const WORKSPACE_KEEP_WARM_INTERVAL_MS = 3 * 60_000;
 const NATIVE_GCP_FALLBACK_COOLDOWN_MS = 5 * 60_000;
 const DRIVE_WHITELIST_REFRESH_MIN_AGE_MS = 5_000;
@@ -328,6 +334,7 @@ const serverWorkspaceInFlight = new Map<
 let activeSyncEngine: 'google_cloud_native' | 'apps_script_v2' | 'uninitialized' =
   'uninitialized';
 let nativeFallbackCooldownUntil = 0;
+let agendaComplementarCooldownUntil = 0;
 let lastNativeFallbackReason: string | null = null;
 let lastSyncError: string | null = null;
 
@@ -451,6 +458,55 @@ function storeServerWorkspaceCache(
   return entry;
 }
 
+/**
+ * Quando a leitura nativa não alcança a agenda, pede só os eventos ao Apps
+ * Script (`acao=lerAgenda`, somente leitura). Se também falhar, a auditoria
+ * mostra "agenda não lida": nunca "agenda vazia".
+ */
+async function complementarAgendaPeloAppsScript(
+  payload: AppsScriptPayload,
+  periodo: { de: string; ate: string },
+  apps: { url: string; secret: string }
+): Promise<AppsScriptPayload> {
+  if (Date.now() < agendaComplementarCooldownUntil) return payload;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AGENDA_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(
+      buildAppsScriptRequestUrl(apps.url, apps.secret, {
+        acao: 'lerAgenda',
+        ...periodo,
+      }),
+      { method: 'GET', redirect: 'follow', signal: controller.signal }
+    );
+    if (!res.ok) throw new Error(`HTTP_${res.status}`);
+    const json = (await res.json()) as AppsScriptPayload & { error?: unknown };
+    if (json.error || !Array.isArray(json.eventosAgenda)) {
+      throw new Error('AGENDA_REJEITADA');
+    }
+    const agendaLeitura = resolverLeituraAgenda(json);
+    if (agendaLeitura.status !== 'lida' && json.eventosAgenda.length === 0) {
+      throw new Error('AGENDA_NAO_CONFIRMADA');
+    }
+    return { ...payload, eventosAgenda: json.eventosAgenda, agendaLeitura };
+  } catch (err: unknown) {
+    agendaComplementarCooldownUntil = Date.now() + AGENDA_COOLDOWN_MS;
+    logCloudEvent(
+      'WARNING',
+      'WorkspaceSync',
+      'Agenda não lida pelo Apps Script; a auditoria indicará a falta.',
+      {
+        reason: redactSensitiveTokens(
+          err instanceof Error ? err.message : String(err ?? '')
+        ).slice(0, 120),
+      }
+    );
+    return payload;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchAppsScriptWithRetry(
   baseUrl: string,
   secret: string
@@ -499,6 +555,17 @@ async function fetchAppsScriptWithRetry(
   throw lastErr;
 }
 
+/** Só contagens: título de evento e nome de cliente não vão para o log. */
+function resumoAgendaParaLog(data: EnrichedAppsScriptSyncResult) {
+  const agenda = data.healthReport.calendarAudit;
+  return {
+    agendaLeitura: agenda?.leitura.status,
+    eventosAgenda: data.summary.eventosAgendaCount,
+    eventosSemCorrespondencia: agenda?.totais.semCorrespondencia,
+    parcelasSemEvento: agenda?.totais.parcelasSemEvento,
+  };
+}
+
 async function fetchAndMapWorkspaceFromServer(): Promise<{
   data: EnrichedAppsScriptSyncResult;
   engine: 'google_cloud_native' | 'apps_script_v2';
@@ -528,7 +595,17 @@ async function fetchAndMapWorkspaceFromServer(): Promise<{
           calendarId: gcpCfg.calendarId || undefined,
           todayISO: getTodayISO(),
         });
-        const mapped = mapAppsScriptPayload(nativeRes.payload, getTodayISO());
+        const payload =
+          !nativeRes.calendarIncluded &&
+          (nativeRes.payload.eventosAgenda?.length ?? 0) === 0 &&
+          appsCfg.ok
+            ? await complementarAgendaPeloAppsScript(
+                nativeRes.payload,
+                nativeRes.periodoAgenda,
+                appsCfg
+              )
+            : nativeRes.payload;
+        const mapped = mapAppsScriptPayload(payload, getTodayISO());
         storeServerWorkspaceCache(
           SERVER_WORKSPACE_KEY,
           mapped,
@@ -541,7 +618,8 @@ async function fetchAndMapWorkspaceFromServer(): Promise<{
           clientes: mapped.summary.clientesCount,
           parcelas: mapped.summary.parcelasCount,
           driveFiles: mapped.summary.driveFilesCount,
-          calendarIncluded: nativeRes.calendarIncluded,
+          driveLeitura: payload.driveLeitura?.status,
+          ...resumoAgendaParaLog(mapped),
         });
         return { data: mapped, engine: 'google_cloud_native' as const };
       } catch (nativeErr: unknown) {
@@ -579,7 +657,7 @@ async function fetchAndMapWorkspaceFromServer(): Promise<{
         clientes: mapped.summary.clientesCount,
         parcelas: mapped.summary.parcelasCount,
         driveFiles: mapped.summary.driveFilesCount,
-        eventosAgenda: mapped.summary.eventosAgendaCount,
+        ...resumoAgendaParaLog(mapped),
       });
       return { data: mapped, engine: 'apps_script_v2' as const };
     } catch (err: unknown) {
@@ -1548,12 +1626,14 @@ async function startServer() {
       pagamentosCount: cached?.data.summary.pagamentosCount ?? 0,
       driveFilesCount: cached?.data.summary.driveFilesCount ?? 0,
       calendarEventsCount: cached?.data.summary.eventosAgendaCount ?? 0,
+      calendarRead: cached?.data.healthReport.calendarAudit?.leitura ?? null,
       integrations: {
         googleCloudNative: {
           configured: gcpCfg.enabled,
           active: activeSyncEngine === 'google_cloud_native',
           spreadsheetIdConfigured: Boolean(gcpCfg.spreadsheetId),
           driveRootFolderConfigured: Boolean(gcpCfg.driveRootFolderId),
+          calendarConfigured: Boolean(gcpCfg.calendarId),
           serviceAccountEmail,
           lastFallbackReason: lastNativeFallbackReason,
         },

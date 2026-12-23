@@ -133,6 +133,14 @@ interface HonorariosAppProps {
 }
 
 /** Telas de honorários. Só são montadas para quem tem a permissão. */
+// Aba avulsa escolhida à mão: só planilha, sem Drive nem agenda.
+const LEITURA_ABA_AVULSA = {
+  agendaLeitura: {
+    status: 'nao_configurada' as const,
+    motivo: 'Aba avulsa carregada direto da planilha.',
+  },
+};
+
 export default function HonorariosApp({
   email,
   serverReadOnlyMode,
@@ -556,6 +564,7 @@ export default function HonorariosApp({
       if (sheetResult.relationalSync) {
         const rel = sheetResult.relationalSync;
         setClients(rel.clients);
+        setCalendarEvents(rel.calendarEvents);
         setOfficialDashboard(rel.officialDashboard ?? null);
         setPaymentsLedger(rel.payments ?? []);
         setContractsRef(rel.contracts ?? []);
@@ -568,7 +577,9 @@ export default function HonorariosApp({
         const wsHealthReport = runPortfolioHealthCheck(
           sheetResult.clients,
           [],
-          []
+          [],
+          [],
+          LEITURA_ABA_AVULSA
         );
         const enrichedClients: EnrichedClientCase[] = sheetResult.clients.map(
           (c) => ({
@@ -639,7 +650,13 @@ export default function HonorariosApp({
     );
 
     if (parsedClients.length > 0) {
-      const tabHealthReport = runPortfolioHealthCheck(parsedClients, [], []);
+      const tabHealthReport = runPortfolioHealthCheck(
+        parsedClients,
+        [],
+        [],
+        [],
+        LEITURA_ABA_AVULSA
+      );
       const enrichedTabClients: EnrichedClientCase[] = parsedClients.map(
         (c) => ({
           ...c,
@@ -741,6 +758,8 @@ export default function HonorariosApp({
         (result.healthReport?.clientsWithWarningsCount ?? 0) > 0
           ? ` · Auditoria: ${result.healthReport?.clientsWithWarningsCount ?? 0} alerta(s) e ${result.parseIssues.length} célula(s) isolada(s).`
           : '';
+      const agendaLida =
+        result.healthReport?.calendarAudit?.verificavel ?? false;
       const modeLabel = meta?.isStale
         ? 'Cache SWR exibido (revalidando em segundo plano)'
         : meta?.fromCache
@@ -751,7 +770,7 @@ export default function HonorariosApp({
 
       setSyncMessage({
         type: 'success',
-        text: `${modeLabel}: ${result.summary.clientesCount} clientes, ${result.summary.parcelasCount} parcelas, ${result.summary.matchedDriveCount} pastas do Drive (${result.summary.driveFilesCount} arquivos) e ${result.summary.eventosAgendaCount} eventos na agenda${integritySuffix}`,
+        text: `${modeLabel}: ${result.summary.clientesCount} clientes, ${result.summary.parcelasCount} parcelas, ${result.summary.matchedDriveCount} pastas do Drive (${result.summary.driveFilesCount} arquivos) e ${agendaLida ? `${result.summary.eventosAgendaCount} eventos na agenda` : 'agenda NÃO conferida'}${integritySuffix}`,
       });
       return true;
     },
@@ -1781,6 +1800,7 @@ export default function HonorariosApp({
               syncMessage={syncMessage}
               architectureSnapshot={architectureSnapshot}
               appsScriptSummary={appsScriptSummary}
+              agendaLida={healthReport?.calendarAudit?.verificavel}
               runtimeStatus={runtimeStatus}
               isLoadingRuntimeStatus={isLoadingRuntimeStatus}
               onRefreshRuntimeStatus={() => void fetchRuntimeStatus()}

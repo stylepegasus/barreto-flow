@@ -6,6 +6,7 @@ import {
   executeAtomicInstallmentPayment,
   executeAtomicRetryAction,
   fetchDriveFileContentAuthenticated,
+  inspectAndFetchGoogleSheet,
   invalidateAppsScriptSyncCache,
   invalidateServerWorkspaceCache,
   syncWorkspaceFromServer,
@@ -526,6 +527,54 @@ test('fetchDriveFileContentAuthenticated calls /api/workspace/drive-file with Fi
         ),
       /Sessão inválida/i
     );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('inspectAndFetchGoogleSheet reads Calendar last and reports divergences and read failures', async () => {
+  const originalFetch = globalThis.fetch;
+  let agendaStatus = 200;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    assert.equal(init?.method ?? 'GET', 'GET');
+    if (url.includes('fields=properties.title')) {
+      return Response.json({
+        properties: { title: 'Planilha fictícia' },
+        sheets: ['Clientes', 'Cobranças'].map((title, sheetId) => ({
+          properties: { sheetId, title },
+        })),
+      });
+    }
+    if (url.includes('values:batchGet')) {
+      return Response.json({
+        valueRanges: [
+          { values: [['Cliente', 'CPF', 'Honorário total', 'Recebido', 'Falta receber', '1º vencimento', 'Situação', 'ID cliente'], ['Mariana Prado', '', '500', '0', '500', '10/01/2028', 'EM DIA', 'BA-001']] },
+          { values: [['Cliente', 'Parcela', 'Vencimento', 'Previsto', 'Recebido', 'Falta receber', 'Situação', 'Último pagamento', 'Alerta', 'Quitar', 'ID parcela', 'ID cliente', 'Data confirmada'], ['Mariana Prado', '1/1', '10/01/2028', '500', '0', '500', 'EM DIA', '', '', '', 'P1', 'BA-001', 'TRUE']] },
+        ],
+      });
+    }
+    assert.ok(url.includes('/calendars/primary/events'));
+    return agendaStatus === 200
+      ? Response.json({
+          items: [
+            { id: 'a', summary: 'Cobrança Mariana Souza Prado', start: { date: '2028-01-10' } },
+          ],
+        })
+      : new Response('{}', { status: agendaStatus });
+  }) as typeof fetch;
+
+  try {
+    const lido = (await inspectAndFetchGoogleSheet('t', 'planilha')).relationalSync!;
+    assert.equal(lido.calendarEvents.length, 1);
+    assert.deepEqual(
+      lido.healthReport.calendarAudit?.eventos[0].alertas.map((a) => a.codigo),
+      ['NOME_DIVERGENTE']
+    );
+    agendaStatus = 403;
+    const falhou = (await inspectAndFetchGoogleSheet('t', 'planilha')).relationalSync!;
+    assert.equal(falhou.healthReport.calendarAudit?.leitura.status, 'falhou');
+    assert.equal(falhou.healthReport.missingCalendarEventsCount, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
