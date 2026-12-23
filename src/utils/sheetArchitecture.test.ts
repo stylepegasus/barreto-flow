@@ -2,14 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   analyzeDriveArchitecture,
+  buildAppsScriptPayloadFromSheetTabs,
   chooseBestClientsTab,
   detectHeaderRowIndex,
   formatArchitectureReport,
+  hasOfficialBarretoRelationalTabs,
   inspectTabArchitecture,
   parseBRLAmount,
   parseFlexibleDateISO,
+  parsePortugueseMonthKey,
   parseSheetTabToClients,
 } from './sheetArchitecture';
+import { mapAppsScriptPayload } from './appsScriptMapper';
 
 test('parseBRLAmount handles Brazilian and decimal numeric formats accurately', () => {
   assert.equal(parseBRLAmount('R$ 1.500,00'), 1500);
@@ -190,4 +194,235 @@ test('detectHeaderRowIndex and chooseBestClientsTab skip title rows and pick the
   assert.ok(report.includes('SOMENTE LEITURA'));
   assert.ok(report.includes('Honorários Família'));
   assert.ok(report.includes('Clientes Tráfego Pago'));
+});
+
+test('detectHeaderRowIndex finds headers on rows 9, 14, and 15 of the real Barreto workbook and builds exact relational payload', () => {
+  assert.equal(parsePortugueseMonthKey('dezembro/2026'), '2026-12');
+  assert.equal(parsePortugueseMonthKey('nov./2026'), '2026-11');
+  assert.equal(parsePortugueseMonthKey('01/09/2026'), '2026-09');
+
+  const clientesRows: unknown[][] = [
+    [],
+    ['Clientes'],
+    ['Consulte os saldos...'],
+    [],
+    ['Cadastro atualizado.'],
+    [],
+    ['Cliente', 'Tainá Ferreira Araujo'],
+    ['Ação', 'Cancelar por desistência'],
+    ['Cancelar...'],
+    ['FALSE', 'CONFIRMAR'],
+    [],
+    ['Desistência...'],
+    [],
+    [
+      'Cliente',
+      'CPF',
+      'Honorário total',
+      'Recebido',
+      'Falta receber',
+      '1º vencimento',
+      'Situação',
+      'ID cliente',
+      'Tipo',
+      'Parcelas regulares',
+      'Entrada',
+      'Crédito anterior',
+      'Mês crédito',
+      'Êxito %',
+    ],
+    [
+      'Adelma Maria Viturino da Silva',
+      '032.626.821-95',
+      'R$ 2.500,00',
+      'R$ 500,00',
+      'R$ 2.000,00',
+      '10/11/2026',
+      'EM DIA',
+      'BA-048',
+      'Parcelado',
+      '10',
+      '0',
+      '0',
+      '',
+      '',
+    ],
+  ];
+
+  const cobrancasRows: unknown[][] = [
+    ['para cad'],
+    ['Cobranças'],
+    ['Quitar hoje...'],
+    ['Mês', 'dezembro/2026'],
+    [''],
+    ['Previsto no mês', '', 'R$ 250,00'],
+    ['Atrasadas hoje', '', 'R$ 0,00'],
+    ['A lista pode incluir...'],
+    [
+      'Cliente',
+      'Parcela',
+      'Vencimento',
+      'Previsto',
+      'Recebido',
+      'Falta receber',
+      'Situação',
+      'Último pagamento',
+      'Alerta',
+      'Quitar hoje',
+      'ID parcela',
+      'ID cliente',
+      'Valor manual',
+      'Tipo',
+      'Data confirmada',
+      'Sequência',
+      'Data original',
+      'Valor conferido',
+      'Vencimento conferido',
+      'Cliente ativo',
+      'Previsto ativo',
+      'Recebido ativo',
+      'Saldo ativo',
+    ],
+    [
+      'Adelma Maria Viturino da Silva',
+      '1/10',
+      '10/11/2026',
+      'R$ 250,00',
+      'R$ 250,00',
+      'R$ 0,00',
+      'PAGO',
+      '10/11/2026',
+      '',
+      'FALSE',
+      'BA-048-01',
+      'BA-048',
+      'FALSE',
+      'Parcela',
+      'TRUE',
+      '1',
+      '10/11/2026',
+      '250',
+      '10/11/2026',
+      'TRUE',
+      'R$ 250,00',
+      'R$ 250,00',
+      'R$ 0,00',
+    ],
+    [
+      'Adelma Maria Viturino da Silva',
+      '2/10',
+      '10/12/2026',
+      'R$ 250,00',
+      'R$ 250,00',
+      'R$ 0,00',
+      'PAGO',
+      '10/12/2026',
+      '',
+      'FALSE',
+      'BA-048-02',
+      'BA-048',
+      'FALSE',
+      'Parcela',
+      'TRUE',
+      '2',
+      '10/12/2026',
+      '250',
+      '10/12/2026',
+      'TRUE',
+      'R$ 250,00',
+      'R$ 250,00',
+      'R$ 0,00',
+    ],
+    [
+      'Adelma Maria Viturino da Silva',
+      '3/10',
+      '10/01/2027',
+      'R$ 250,00',
+      'R$ 0,00',
+      'R$ 250,00',
+      'PENDENTE',
+      '',
+      '',
+      'FALSE',
+      'BA-048-03',
+      'BA-048',
+      'FALSE',
+      'Parcela',
+      'TRUE',
+      '3',
+      '10/01/2027',
+      '250',
+      '10/01/2027',
+      'TRUE',
+      'R$ 250,00',
+      'R$ 0,00',
+      'R$ 250,00',
+    ],
+  ];
+
+  const pagamentosRows: unknown[][] = [
+    ...Array.from({ length: 14 }, () => []),
+    [
+      'Cliente',
+      'Parcela',
+      'Valor recebido',
+      'Data pagamento',
+      'Registro',
+      'Observação',
+      'ID pagamento',
+      'ID parcela',
+      'ID cliente',
+      'Mês recebido',
+      'Valor ativo',
+    ],
+    [
+      'Adelma Maria Viturino da Silva',
+      '2/10',
+      'R$ 250,00',
+      '10/12/2026',
+      'PAGO',
+      '',
+      'PAG-1',
+      'BA-048-02',
+      'BA-048',
+      '01/12/2026',
+      'R$ 250,00',
+    ],
+  ];
+
+  const dashboardRows: unknown[][] = [
+    [],
+    ['', 'Dashboard de honorários'],
+    [],
+    ['', 'Mês', 'dezembro/2026'],
+    [],
+    ['', 'SALDO TOTAL A RECEBER', '', '', '', 'TOTAL JÁ RECEBIDO', '', '', '', 'PARCELAS ATRASADAS'],
+    ['', 'R$ 2.000,00', '', '', '', 'R$ 500,00', '', '', '', 'R$ 0,00'],
+    [],
+    ['', 'PREVISTO NO MÊS', '', '', '', 'RECEBIDO NO MÊS', '', '', '', 'FALTA DAS PARCELAS DO MÊS'],
+    ['', 'R$ 250,00', '', '', '', 'R$ 250,00', '', '', '', 'R$ 0,00'],
+  ];
+
+  assert.equal(detectHeaderRowIndex(clientesRows), 13);
+  assert.equal(detectHeaderRowIndex(cobrancasRows), 8);
+  assert.equal(detectHeaderRowIndex(pagamentosRows), 14);
+
+  const tabs = {
+    Dashboard: dashboardRows,
+    Clientes: clientesRows,
+    Cobranças: cobrancasRows,
+    Pagamentos: pagamentosRows,
+  };
+  assert.equal(hasOfficialBarretoRelationalTabs(tabs), true);
+
+  const payload = buildAppsScriptPayloadFromSheetTabs(tabs, { todayISO: '2026-12-23' });
+  const mapped = mapAppsScriptPayload(payload, '2026-12-23');
+
+  assert.equal(mapped.clients.length, 1);
+  assert.equal(mapped.clients[0].fullName, 'Adelma Maria Viturino da Silva');
+  assert.equal(mapped.clients[0].installments.length, 3);
+  assert.equal(mapped.officialDashboard?.mesReferencia, '2026-12');
+  assert.equal(mapped.officialDashboard?.saldoTotalAReceber, 2000);
+  assert.equal(mapped.officialDashboard?.recebidoNoMes, 250);
+  assert.equal(mapped.payments?.length, 1);
 });

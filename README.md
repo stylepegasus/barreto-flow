@@ -4,8 +4,10 @@ Sistema interno de gestão de honorários, cobranças, projeções, auditoria Za
 
 ## Produção (Google Cloud Run)
 
-- **URL Principal:** https://barreto-flow.ai.studio
-- **Deploy Automático:** Push na branch `main` dispara o Cloud Build (Developer Connect) utilizando o [`Dockerfile`](./Dockerfile) na raiz.
+- **URL Oficial de Produção (GitHub CI/CD → Cloud Run):** https://barreto-flow-git-ci3amx7gdq-ew.a.run.app
+- **URL Alternativa Cloud Run:** https://barreto-flow-git-137290765564.europe-west1.run.app
+- **Deploy Automático:** Push na branch `main` dispara o Cloud Build (Developer Connect) utilizando o [`Dockerfile`](./Dockerfile) na raiz e publica automaticamente no serviço `barreto-flow-git` (`europe-west1`).
+- **Atenção (`barreto-flow.ai.studio`):** a URL `barreto-flow.ai.studio` aponta para o applet legado do Google AI Studio (`barreto-flow` em `us-east1`), separado do pipeline de produção GitHub/Cloud Run. Para uso diário no escritório, utilize sempre a URL oficial do `barreto-flow-git` acima.
 - **Documentação Operacional e Histórico:** consulte [`docs/OPERATIONS.md`](./docs/OPERATIONS.md).
 
 ## Execução Local

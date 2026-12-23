@@ -72,6 +72,7 @@ import {
   executeAtomicClientRegistration,
   executeAtomicInstallmentPayment,
   executeAtomicRetryAction,
+  fetchWorkspaceStatusAuthenticated,
   getCachedAppsScriptSync,
   inspectAndFetchGoogleSheet,
   invalidateAppsScriptSyncCache,
@@ -80,6 +81,7 @@ import {
   syncWorkspaceWithSWR,
   updateInstallmentInGoogleSheet,
   type AtomicRetryAction,
+  type WorkspaceRuntimeStatus,
 } from './services/googleWorkspace';
 import { Sidebar } from './components/Sidebar';
 import { BrandMark } from './components/BrandMark';
@@ -183,6 +185,9 @@ export default function App() {
   const [appsScriptSummary, setAppsScriptSummary] = useState<
     AppsScriptSyncResult['summary'] | null
   >(null);
+  const [runtimeStatus, setRuntimeStatus] =
+    useState<WorkspaceRuntimeStatus | null>(null);
+  const [isLoadingRuntimeStatus, setIsLoadingRuntimeStatus] = useState(false);
   const [parseIssues, setParseIssues] = useState<RowParseIssue[]>([]);
   const [healthReport, setHealthReport] =
     useState<PortfolioHealthReport | null>(null);
@@ -450,11 +455,31 @@ export default function App() {
     }
   }, [authStatus]);
 
+  const fetchRuntimeStatus = useCallback(async () => {
+    if (authStatus !== 'authorized') return;
+    setIsLoadingRuntimeStatus(true);
+    try {
+      const idToken = await getFirebaseIdToken();
+      if (!idToken) return;
+      const status = await fetchWorkspaceStatusAuthenticated(idToken);
+      if (isMountedRef.current) {
+        setRuntimeStatus(status);
+      }
+    } catch {
+      // Non-blocking status check
+    } finally {
+      if (isMountedRef.current) {
+        setIsLoadingRuntimeStatus(false);
+      }
+    }
+  }, [authStatus]);
+
   useEffect(() => {
     if (authStatus === 'authorized') {
       void fetchZapSignSigned();
+      void fetchRuntimeStatus();
     }
-  }, [authStatus, fetchZapSignSigned]);
+  }, [authStatus, fetchZapSignSigned, fetchRuntimeStatus]);
 
   useEffect(() => {
     const unsubscribe = subscribeAppAuth({
@@ -590,26 +615,39 @@ export default function App() {
         return;
       }
 
-      const wsHealthReport = runPortfolioHealthCheck(
-        sheetResult.clients,
-        [],
-        []
-      );
-      const enrichedClients: EnrichedClientCase[] = sheetResult.clients.map(
-        (c) => ({
-          ...c,
-          syncWarnings: wsHealthReport.warningsByClientId[c.id] ?? [],
-          healthCheck: wsHealthReport.healthByClientId[c.id],
-        })
-      );
+      if (sheetResult.relationalSync) {
+        const rel = sheetResult.relationalSync;
+        setClients(rel.clients);
+        setOfficialDashboard(rel.officialDashboard ?? null);
+        setPaymentsLedger(rel.payments ?? []);
+        setContractsRef(rel.contracts ?? []);
+        setZapSignRefs(rel.zapSignRefs ?? []);
+        setDriveEtapas(rel.driveEtapas);
+        setAppsScriptSummary(rel.summary);
+        setParseIssues(rel.parseIssues);
+        setHealthReport(rel.healthReport);
+      } else {
+        const wsHealthReport = runPortfolioHealthCheck(
+          sheetResult.clients,
+          [],
+          []
+        );
+        const enrichedClients: EnrichedClientCase[] = sheetResult.clients.map(
+          (c) => ({
+            ...c,
+            syncWarnings: wsHealthReport.warningsByClientId[c.id] ?? [],
+            healthCheck: wsHealthReport.healthByClientId[c.id],
+          })
+        );
 
-      setClients(enrichedClients);
-      setOfficialDashboard(null);
-      setPaymentsLedger([]);
-      setContractsRef([]);
-      setZapSignRefs([]);
-      setParseIssues(wsHealthReport.parseIssues);
-      setHealthReport(wsHealthReport);
+        setClients(enrichedClients);
+        setOfficialDashboard(null);
+        setPaymentsLedger([]);
+        setContractsRef([]);
+        setZapSignRefs([]);
+        setParseIssues(wsHealthReport.parseIssues);
+        setHealthReport(wsHealthReport);
+      }
       setConfig((prev) => ({
         ...prev,
         spreadsheetId: targetSpreadsheetId,
@@ -619,7 +657,9 @@ export default function App() {
       }));
       setSyncMessage({
         type: 'success',
-        text: `Leitura concluída: ${sheetResult.clients.length} clientes e ${parsedInstallmentsCount} parcelas carregadas da aba "${sheetResult.activeTabTitle}".`,
+        text: sheetResult.relationalSync
+          ? `Leitura relacional SSOT concluída: ${sheetResult.relationalSync.summary.clientesCount} clientes, ${sheetResult.relationalSync.summary.parcelasCount} parcelas e ${sheetResult.relationalSync.summary.pagamentosCount ?? 0} pagamentos carregados diretamente do Google Sheets.`
+          : `Leitura concluída: ${sheetResult.clients.length} clientes e ${parsedInstallmentsCount} parcelas carregadas da aba "${sheetResult.activeTabTitle}".`,
       });
     } catch (err: unknown) {
       setSyncMessage({
@@ -815,6 +855,7 @@ export default function App() {
     setContractsRef([]);
     setZapSignRefs([]);
     setAppsScriptSummary(null);
+    setRuntimeStatus(null);
     setParseIssues([]);
     setHealthReport(null);
     setIsRevalidatingSWR(false);
@@ -1067,6 +1108,13 @@ export default function App() {
     };
   }, [authStatus, triggerBackgroundSsotRevalidation]);
 
+  // Refresh runtime Cloud Run status whenever entering Configurações
+  useEffect(() => {
+    if (authStatus === 'authorized' && activeTab === 'configuracoes') {
+      void fetchRuntimeStatus();
+    }
+  }, [authStatus, activeTab, fetchRuntimeStatus]);
+
   // Agile SWR revalidation when navigating back to the Dashboard tab
   useEffect(() => {
     const previousTab = prevActiveTabRef.current;
@@ -1086,6 +1134,7 @@ export default function App() {
     setContractsRef([]);
     setZapSignRefs([]);
     setAppsScriptSummary(null);
+    setRuntimeStatus(null);
     setParseIssues([]);
     setHealthReport(null);
     setIsRevalidatingSWR(false);
@@ -1784,6 +1833,30 @@ export default function App() {
 
         <main className="flex-1 px-4 pt-6 pb-24 sm:px-8 sm:pt-8 lg:px-10 lg:pt-10 max-w-[1400px] w-full mx-auto">
           {/* Initial Automatic Sync Status / Error Banner */}
+          {isAutoSyncing && config.sourceMode === 'demo' && activeTab !== 'configuracoes' ? (
+            <div
+              role="status"
+              data-testid="auto-sync-loading-banner"
+              className="my-12 mx-auto max-w-xl rounded-2xl border border-[#DCB14A]/65 bg-white p-8 text-center shadow-sm space-y-4"
+            >
+              <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#F6F3EC] border border-[#DCB14A]/50">
+                <RefreshCw className="h-5 w-5 animate-spin text-[#8D6A14]" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="font-serif text-xl font-bold text-[#313131]">
+                  Carregando Planilha Oficial (SSOT)
+                </h2>
+                <p className="text-xs leading-relaxed text-[#313131]/70">
+                  Sincronizando clientes, parcelas, pagamentos, pastas do Google Drive e agenda de{' '}
+                  <strong className="font-semibold text-[#313131]">
+                    Barreto — Honorários (Ads Família)
+                  </strong>{' '}
+                  em modo Somente Leitura...
+                </p>
+              </div>
+            </div>
+          ) : (
+            <>
           {isAutoSyncing && config.sourceMode !== 'apps_script' && (
             <div
               role="status"
@@ -1921,16 +1994,23 @@ export default function App() {
               syncMessage={syncMessage}
               architectureSnapshot={architectureSnapshot}
               appsScriptSummary={appsScriptSummary}
+              runtimeStatus={runtimeStatus}
+              isLoadingRuntimeStatus={isLoadingRuntimeStatus}
+              onRefreshRuntimeStatus={() => void fetchRuntimeStatus()}
               onGoogleSignIn={handleGoogleSignIn}
               onGoogleSignOut={handleGoogleSignOut}
               onSyncGoogleWorkspace={handleSyncGoogleWorkspace}
               onSelectSheetTab={handleSelectSheetTab}
               onToggleReadOnlyMode={handleToggleReadOnlyMode}
               onSyncAppsScript={() =>
-                handleSyncAppsScript({ forceRefresh: true })
+                handleSyncAppsScript({ forceRefresh: true }).then(() =>
+                  fetchRuntimeStatus()
+                )
               }
               onResetDemo={handleResetDemo}
             />
+          )}
+            </>
           )}
         </main>
       </div>

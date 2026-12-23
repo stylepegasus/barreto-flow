@@ -728,7 +728,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {formatCurrencyBRL(kpis.ticketMedioCarteira)}
             </p>
             <p className="mt-1.5 text-xs text-[#313131]/60 tabular-nums">
-              Média por contrato · {clients.length} clientes na base
+              Média por contrato · {clients.filter((c) => !c.isCanceled).length} clientes ativos
             </p>
           </div>
 

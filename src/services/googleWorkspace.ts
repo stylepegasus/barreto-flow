@@ -10,13 +10,18 @@ import type {
 } from '../types/honorarios.ts';
 import {
   analyzeDriveArchitecture,
+  buildAppsScriptPayloadFromSheetTabs,
   chooseBestClientsTab,
+  hasOfficialBarretoRelationalTabs,
   inspectTabArchitecture,
   isValidDriveFolderUrl,
   normalizeText,
   parseSheetTabToClients,
 } from '../utils/sheetArchitecture.ts';
-import type { EnrichedAppsScriptSyncResult } from '../utils/appsScriptMapper.ts';
+import {
+  mapAppsScriptPayload,
+  type EnrichedAppsScriptSyncResult,
+} from '../utils/appsScriptMapper.ts';
 
 const WORKSPACE_SYNC_TIMEOUT_MS = 75_000;
 const SWR_DEFAULT_FRESH_TTL_MS = 60_000; // 60s fresh
@@ -42,6 +47,47 @@ export interface SheetInspectionAndLoadResult {
   tabs: SheetTabArchitecture[];
   tabRowsByTitle: Record<string, unknown[][]>;
   clients: ClientCase[];
+  relationalSync?: EnrichedAppsScriptSyncResult;
+}
+
+export interface WorkspaceRuntimeStatus {
+  ok: boolean;
+  service: string;
+  revision: string;
+  region: string;
+  readOnlyMode: boolean;
+  syncEngine: 'google_cloud_native' | 'apps_script_v2' | 'uninitialized';
+  cacheStatus: 'WARM' | 'STALE' | 'EMPTY';
+  cacheAgeSeconds: number | null;
+  lastSyncedAt: string | null;
+  clientsCount: number;
+  parcelasCount: number;
+  pagamentosCount: number;
+  driveFilesCount: number;
+  calendarEventsCount: number;
+  integrations: {
+    googleCloudNative: {
+      configured: boolean;
+      active: boolean;
+      spreadsheetIdConfigured: boolean;
+      driveRootFolderConfigured: boolean;
+      serviceAccountEmail: string | null;
+      lastFallbackReason: string | null;
+    };
+    appsScript: {
+      configured: boolean;
+    };
+    zapSign: {
+      configured: boolean;
+    };
+    geminiDona: {
+      configured: boolean;
+    };
+    firebaseAuth: {
+      projectId: string;
+    };
+  };
+  lastSyncError: string | null;
 }
 
 export interface SyncCacheEntry {
@@ -407,6 +453,40 @@ export async function inspectAndFetchGoogleSheet(
   const requestedTab = preferredTabTitle
     ? tabs.find((t) => t.title === preferredTabTitle)
     : undefined;
+
+  // When no specific single tab is forced and the workbook has the official relational tabs
+  // ("Clientes" + "Cobranças" + "Pagamentos" + "Dashboard"), map all tabs relationally for 100% SSOT parity.
+  if (!requestedTab && hasOfficialBarretoRelationalTabs(tabRowsByTitle)) {
+    const driveEtapasFromSummary = Object.entries(
+      driveSummary?.clientFolderLinks ?? {}
+    ).map(([normName, urlPasta]) => ({
+      etapa: driveSummary?.clientStageByName[normName] ?? '01- Etapa Luis',
+      nomePasta: normName,
+      urlPasta,
+      arquivos: [],
+    }));
+    const relationalPayload = buildAppsScriptPayloadFromSheetTabs(
+      tabRowsByTitle,
+      {
+        driveEtapas: driveEtapasFromSummary,
+      }
+    );
+    const relationalSync = mapAppsScriptPayload(relationalPayload);
+    const activeTabTitle =
+      tabs.find((t) => normalizeText(t.title) === 'clientes')?.title ??
+      chooseBestClientsTab(tabs)?.title ??
+      tabs[0].title;
+
+    return {
+      spreadsheetTitle,
+      activeTabTitle,
+      tabs,
+      tabRowsByTitle,
+      clients: relationalSync.clients,
+      relationalSync,
+    };
+  }
+
   const chosenTab = requestedTab ?? chooseBestClientsTab(tabs) ?? tabs[0];
   const activeRows = tabRowsByTitle[chosenTab.title] ?? [];
   const clients = parseSheetTabToClients(activeRows, driveSummary);
@@ -1376,6 +1456,32 @@ export async function fetchDriveFileContentAuthenticated(
     formato,
     conteudo,
   };
+}
+
+export async function fetchWorkspaceStatusAuthenticated(
+  firebaseIdToken: string
+): Promise<WorkspaceRuntimeStatus> {
+  const cleanToken = firebaseIdToken.trim();
+  if (!cleanToken) {
+    throw new Error('Sessão não autenticada.');
+  }
+  const res = await fetch('/api/workspace/status', {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${cleanToken}`,
+      Accept: 'application/json',
+    },
+    cache: 'no-store',
+  });
+  const data = (await res.json().catch(() => ({}))) as WorkspaceRuntimeStatus & {
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(
+      data.error || `Falha ao consultar status do servidor (HTTP ${res.status}).`
+    );
+  }
+  return data;
 }
 
 /**

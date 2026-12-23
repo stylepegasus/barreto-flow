@@ -1,5 +1,14 @@
 import {
   DRIVE_STAGES,
+  type AppsScriptCalendarEventRow,
+  type AppsScriptClientRow,
+  type AppsScriptContractRow,
+  type AppsScriptDashboardSnapshot,
+  type AppsScriptDriveEtapaRow,
+  type AppsScriptInstallmentRow,
+  type AppsScriptPayload,
+  type AppsScriptPaymentRow,
+  type AppsScriptZapSignRefRow,
   type ClientCase,
   type DriveArchitectureSummary,
   type DriveFolderNode,
@@ -630,7 +639,7 @@ const HEADER_KEYWORDS = [
 
 export function detectHeaderRowIndex(rows: unknown[][]): number {
   if (rows.length === 0) return 0;
-  const maxScan = Math.min(rows.length, 8);
+  const maxScan = Math.min(rows.length, 25);
   let bestIdx = 0;
   let bestScore = -1;
 
@@ -775,8 +784,16 @@ export function chooseBestClientsTab(tabs: SheetTabArchitecture[]): SheetTabArch
     if (tab.dataRowsCount > 0) score += Math.min(tab.dataRowsCount, 25);
 
     const normTitle = normalizeText(tab.title);
-    if (normTitle.includes('honorario') || normTitle.includes('cliente') || normTitle.includes('parcela')) {
+    if (normTitle.includes('honorario') || normTitle.includes('cliente') || normTitle.includes('parcela') || normTitle.includes('cobranca')) {
       score += 10;
+    }
+    if (
+      normTitle.includes('anterior') ||
+      normTitle.includes('arquivo') ||
+      normTitle.includes('origem') ||
+      normTitle.includes('lista')
+    ) {
+      score -= 40;
     }
 
     if (score > bestScore) {
@@ -997,4 +1014,405 @@ export function formatArchitectureReport(
   }
 
   return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Official Multi-Tab Relational Reader ("Barreto — Honorários (Ads Família)")
+// Shared between Direct Google Sheets API (browser) and Native GCP Cloud Run
+// ---------------------------------------------------------------------------
+
+const PT_MONTH_LOOKUP: Record<string, string> = {
+  jan: '01',
+  janeiro: '01',
+  fev: '02',
+  fevereiro: '02',
+  mar: '03',
+  marco: '03',
+  abr: '04',
+  abril: '04',
+  mai: '05',
+  maio: '05',
+  jun: '06',
+  junho: '06',
+  jul: '07',
+  julho: '07',
+  ago: '08',
+  agosto: '08',
+  set: '09',
+  setembro: '09',
+  out: '10',
+  outubro: '10',
+  nov: '11',
+  novembro: '11',
+  dez: '12',
+  dezembro: '12',
+};
+
+export function parsePortugueseMonthKey(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  const strictDate = parseFlexibleDateStrict(raw);
+  if (strictDate.ok && strictDate.iso) {
+    return strictDate.iso.slice(0, 7);
+  }
+  const text = normalizeText(String(raw));
+  if (!text) return '';
+  const ym = text.match(/^(\d{4})[-/](\d{2})$/);
+  if (ym) return `${ym[1]}-${ym[2]}`;
+
+  const ptMatch = text.match(/^([a-z]+)\.?\s*[/\- ]\s*(\d{2,4})$/);
+  if (ptMatch) {
+    const mm = PT_MONTH_LOOKUP[ptMatch[1]];
+    if (mm) {
+      const year = ptMatch[2].length === 2 ? `20${ptMatch[2]}` : ptMatch[2];
+      return `${year}-${mm}`;
+    }
+  }
+  return '';
+}
+
+function findTabRowsByName(
+  tabRowsByTitle: Record<string, unknown[][]>,
+  exactCandidates: string[]
+): unknown[][] | null {
+  const normTargets = exactCandidates.map(normalizeText);
+  for (const [title, rows] of Object.entries(tabRowsByTitle)) {
+    if (normTargets.includes(normalizeText(title))) {
+      return rows;
+    }
+  }
+  return null;
+}
+
+function isRelationalSummaryLabel(val: unknown): boolean {
+  const norm = normalizeText(String(val ?? ''));
+  return (
+    !norm ||
+    norm === 'total' ||
+    norm === 'totais' ||
+    norm === 'subtotal' ||
+    norm === 'cliente' ||
+    norm.startsWith('total ') ||
+    norm.startsWith('saldo total')
+  );
+}
+
+function parseSheetBooleanCell(raw: unknown): boolean | undefined {
+  if (typeof raw === 'boolean') return raw;
+  const norm = normalizeText(String(raw ?? ''));
+  if (!norm) return undefined;
+  if (norm === 'true' || norm === 'sim' || norm === 'verdadeiro') return true;
+  if (norm === 'false' || norm === 'nao' || norm === 'falso') return false;
+  return undefined;
+}
+
+function findHeaderColumn(
+  normHeaders: string[],
+  candidates: string[],
+  fallbackIdx: number
+): number {
+  const exactIdx = normHeaders.findIndex((h) => candidates.includes(h));
+  if (exactIdx >= 0) return exactIdx;
+  const partialIdx = normHeaders.findIndex(
+    (h) => h.length > 0 && candidates.some((c) => h.includes(c))
+  );
+  return partialIdx >= 0 ? partialIdx : fallbackIdx;
+}
+
+export function hasOfficialBarretoRelationalTabs(
+  tabRowsByTitle: Record<string, unknown[][]>
+): boolean {
+  const hasClientes = Boolean(findTabRowsByName(tabRowsByTitle, ['Clientes']));
+  const hasCobrancas = Boolean(
+    findTabRowsByName(tabRowsByTitle, ['Cobranças', 'Cobrancas'])
+  );
+  return hasClientes && hasCobrancas;
+}
+
+/**
+ * Converts raw Google Sheets API v4 tab arrays from "Barreto — Honorários (Ads Família)"
+ * into the canonical `AppsScriptPayload` consumed by `mapAppsScriptPayload`, guaranteeing
+ * 100% mathematical parity across Native GCP APIs, Browser Workspace OAuth, and Apps Script v2.1.
+ */
+export function buildAppsScriptPayloadFromSheetTabs(
+  tabRowsByTitle: Record<string, unknown[][]>,
+  options?: {
+    driveEtapas?: AppsScriptDriveEtapaRow[];
+    calendarEvents?: AppsScriptCalendarEventRow[];
+    todayISO?: string;
+  }
+): AppsScriptPayload {
+  const todayISO = options?.todayISO ?? new Date().toISOString().slice(0, 10);
+
+  // 1. Aba "Clientes" (cabeçalho linha 14, dados a partir da linha 15)
+  const clientes: AppsScriptClientRow[] = [];
+  const clientesRows = findTabRowsByName(tabRowsByTitle, ['Clientes']);
+  if (clientesRows && clientesRows.length >= 2) {
+    const hIdx = detectHeaderRowIndex(clientesRows);
+    const normH = (clientesRows[hIdx] ?? []).map((c) => normalizeText(String(c ?? '')));
+    const colNome = findHeaderColumn(normH, ['cliente', 'nome'], 0);
+    const colCpf = findHeaderColumn(normH, ['cpf'], 1);
+    const colTotal = findHeaderColumn(normH, ['honorario total', 'valor total'], 2);
+    const colPago = findHeaderColumn(normH, ['recebido', 'total pago'], 3);
+    const colFalta = findHeaderColumn(normH, ['falta receber', 'saldo restante'], 4);
+    const colPrimVenc = findHeaderColumn(normH, ['1º vencimento', '1o vencimento', 'primeiro vencimento'], 5);
+    const colSituacao = findHeaderColumn(normH, ['situacao', 'status'], 6);
+    const colId = findHeaderColumn(normH, ['id cliente'], 7);
+    const colTipo = findHeaderColumn(normH, ['tipo', 'modalidade'], 8);
+    const colParcReg = findHeaderColumn(normH, ['parcelas regulares'], 9);
+    const colEntrada = findHeaderColumn(normH, ['entrada'], 10);
+    const colExito = findHeaderColumn(normH, ['exito %', 'exito'], 13);
+
+    for (let i = hIdx + 1; i < clientesRows.length; i++) {
+      const row = clientesRows[i] ?? [];
+      const nome = String(row[colNome] ?? '').trim();
+      const id = String(row[colId] ?? '').trim();
+      if (isRelationalSummaryLabel(nome) && !id) continue;
+      if (!nome) continue;
+
+      const rawExito = parseBRLAmount(row[colExito]);
+      const exitoPct = rawExito > 0 && rawExito <= 1 ? Math.round(rawExito * 1000) / 10 : rawExito;
+
+      clientes.push({
+        id: id || `CLI-${i + 1}`,
+        nome,
+        cpf: String(row[colCpf] ?? '').trim(),
+        totalContratado: parseBRLAmount(row[colTotal]),
+        totalPago: parseBRLAmount(row[colPago]),
+        saldoRestante: parseBRLAmount(row[colFalta]),
+        primeiroVencimento: parseFlexibleDateISO(row[colPrimVenc]) ?? '',
+        situacao: String(row[colSituacao] ?? '').trim(),
+        modalidade: String(row[colTipo] ?? '').trim(),
+        parcelasRegulares: parseBRLAmount(row[colParcReg]),
+        entrada: parseBRLAmount(row[colEntrada]),
+        exitoPercentual: exitoPct,
+      });
+    }
+  }
+
+  // 2. Aba "Cobranças" (cabeçalho linha 9, dados a partir da linha 10)
+  const parcelas: AppsScriptInstallmentRow[] = [];
+  const cobrancasRows = findTabRowsByName(tabRowsByTitle, ['Cobranças', 'Cobrancas']);
+  if (cobrancasRows && cobrancasRows.length >= 2) {
+    const hIdx = detectHeaderRowIndex(cobrancasRows);
+    const normH = (cobrancasRows[hIdx] ?? []).map((c) => normalizeText(String(c ?? '')));
+    const colCliente = findHeaderColumn(normH, ['cliente'], 0);
+    const colParcela = findHeaderColumn(normH, ['parcela'], 1);
+    const colVenc = findHeaderColumn(normH, ['vencimento'], 2);
+    const colPrev = findHeaderColumn(normH, ['previsto'], 3);
+    const colRec = findHeaderColumn(normH, ['recebido'], 4);
+    const colFalta = findHeaderColumn(normH, ['falta receber'], 5);
+    const colSit = findHeaderColumn(normH, ['situacao'], 6);
+    const colUltPag = findHeaderColumn(normH, ['ultimo pagamento'], 7);
+    const colAlerta = findHeaderColumn(normH, ['alerta'], 8);
+    const colIdParc = findHeaderColumn(normH, ['id parcela'], 10);
+    const colIdCli = findHeaderColumn(normH, ['id cliente'], 11);
+    const colDataConf = findHeaderColumn(normH, ['data confirmada'], 14);
+    const colCliAtivo = findHeaderColumn(normH, ['cliente ativo'], 19);
+    const colPrevAtivo = findHeaderColumn(normH, ['previsto ativo'], 20);
+    const colRecAtivo = findHeaderColumn(normH, ['recebido ativo'], 21);
+    const colSaldoAtivo = findHeaderColumn(normH, ['saldo ativo'], 22);
+
+    for (let i = hIdx + 1; i < cobrancasRows.length; i++) {
+      const row = cobrancasRows[i] ?? [];
+      const cliente = String(row[colCliente] ?? '').trim();
+      const idParcela = String(row[colIdParc] ?? '').trim();
+      if (isRelationalSummaryLabel(cliente) && !idParcela) continue;
+      if (!cliente && !idParcela) continue;
+
+      if (parseSheetBooleanCell(row[colCliAtivo]) === false) continue;
+
+      const rawPrev =
+        row[colPrevAtivo] !== undefined && String(row[colPrevAtivo]).trim() !== ''
+          ? row[colPrevAtivo]
+          : row[colPrev];
+      const rawRec =
+        row[colRecAtivo] !== undefined && String(row[colRecAtivo]).trim() !== ''
+          ? row[colRecAtivo]
+          : row[colRec];
+      const rawFalta =
+        row[colSaldoAtivo] !== undefined && String(row[colSaldoAtivo]).trim() !== ''
+          ? row[colSaldoAtivo]
+          : row[colFalta];
+
+      parcelas.push({
+        idParcela: idParcela || `PARC-${i + 1}`,
+        idCliente: String(row[colIdCli] ?? '').trim(),
+        cliente,
+        parcela: String(row[colParcela] ?? '').trim(),
+        vencimento: parseFlexibleDateISO(row[colVenc]) ?? '',
+        previsto: parseBRLAmount(rawPrev),
+        recebido: parseBRLAmount(rawRec),
+        faltaReceber: parseBRLAmount(rawFalta),
+        situacao: String(row[colSit] ?? '').trim(),
+        ultimoPagamento: parseFlexibleDateISO(row[colUltPag]) ?? '',
+        alerta: String(row[colAlerta] ?? '').trim(),
+        dataConfirmada: parseSheetBooleanCell(row[colDataConf]) === true,
+      });
+    }
+  }
+
+  // 3. Aba "Pagamentos" (cabeçalho linha 15, dados a partir da linha 16)
+  const pagamentos: AppsScriptPaymentRow[] = [];
+  const pagRows = findTabRowsByName(tabRowsByTitle, ['Pagamentos']);
+  if (pagRows && pagRows.length >= 2) {
+    const hIdx = detectHeaderRowIndex(pagRows);
+    const normH = (pagRows[hIdx] ?? []).map((c) => normalizeText(String(c ?? '')));
+    const colCliente = findHeaderColumn(normH, ['cliente'], 0);
+    const colTipo = findHeaderColumn(normH, ['parcela', 'tipo'], 1);
+    const colValor = findHeaderColumn(normH, ['valor recebido', 'valor'], 2);
+    const colDataPag = findHeaderColumn(normH, ['data pagamento'], 3);
+    const colReg = findHeaderColumn(normH, ['registro'], 4);
+    const colObs = findHeaderColumn(normH, ['observacao'], 5);
+    const colIdPag = findHeaderColumn(normH, ['id pagamento'], 6);
+    const colIdParc = findHeaderColumn(normH, ['id parcela'], 7);
+    const colIdCli = findHeaderColumn(normH, ['id cliente'], 8);
+    const colMesRec = findHeaderColumn(normH, ['mes recebido'], 9);
+    const colValAtivo = findHeaderColumn(normH, ['valor ativo'], 10);
+
+    for (let i = hIdx + 1; i < pagRows.length; i++) {
+      const row = pagRows[i] ?? [];
+      const cliente = String(row[colCliente] ?? '').trim();
+      const idPagamento = String(row[colIdPag] ?? '').trim();
+      const statusRegistro = String(row[colReg] ?? '').trim();
+      const valorAtivo = parseBRLAmount(row[colValAtivo]);
+      if (!cliente && !idPagamento) continue;
+      if (isRelationalSummaryLabel(cliente) && !idPagamento) continue;
+      if (normalizeText(statusRegistro) === 'pendente' || valorAtivo <= 0) continue;
+
+      const dataPagamento = parseFlexibleDateISO(row[colDataPag]) ?? '';
+      const mesRecebido =
+        parsePortugueseMonthKey(row[colMesRec]) ||
+        (dataPagamento ? dataPagamento.slice(0, 7) : '');
+
+      pagamentos.push({
+        idPagamento: idPagamento || `PAG-${i + 1}`,
+        dataPagamento,
+        idCliente: String(row[colIdCli] ?? '').trim(),
+        cliente,
+        tipo: String(row[colTipo] ?? '').trim(),
+        valor: parseBRLAmount(row[colValor]),
+        valorAtivo,
+        statusRegistro: statusRegistro || 'PAGO',
+        observacao: String(row[colObs] ?? '').trim(),
+        idParcela: String(row[colIdParc] ?? '').trim(),
+        mesRecebido,
+      });
+    }
+  }
+
+  // 4. Aba "Contratos" (cabeçalho linha 6)
+  const contratos: AppsScriptContractRow[] = [];
+  const contratosRows = findTabRowsByName(tabRowsByTitle, ['Contratos']);
+  if (contratosRows && contratosRows.length >= 2) {
+    const hIdx = detectHeaderRowIndex(contratosRows);
+    const normH = (contratosRows[hIdx] ?? []).map((c) => normalizeText(String(c ?? '')));
+    const colId = findHeaderColumn(normH, ['id contrato', 'id cliente'], 0);
+    const colCliente = findHeaderColumn(normH, ['cliente'], 1);
+    const colStatus = findHeaderColumn(normH, ['situacao', 'status'], 2);
+    const colMod = findHeaderColumn(normH, ['modalidade'], 3);
+    const colValor = findHeaderColumn(normH, ['valor fixo total', 'valor total'], 4);
+
+    for (let i = hIdx + 1; i < contratosRows.length; i++) {
+      const row = contratosRows[i] ?? [];
+      const idCliente = String(row[colId] ?? '').trim();
+      const cliente = String(row[colCliente] ?? '').trim();
+      if (!cliente && !idCliente) continue;
+      if (isRelationalSummaryLabel(cliente) && !idCliente) continue;
+      contratos.push({
+        idCliente,
+        cliente,
+        status: String(row[colStatus] ?? '').trim(),
+        modalidade: String(row[colMod] ?? '').trim(),
+        valorTotal: parseBRLAmount(row[colValor]),
+      });
+    }
+  }
+
+  // 5. Aba "ZapSign" (cabeçalho linha 6)
+  const zapsignConferencia: AppsScriptZapSignRefRow[] = [];
+  const zapRows = findTabRowsByName(tabRowsByTitle, ['ZapSign']);
+  if (zapRows && zapRows.length >= 2) {
+    const hIdx = detectHeaderRowIndex(zapRows);
+    const normH = (zapRows[hIdx] ?? []).map((c) => normalizeText(String(c ?? '')));
+    const colIdCli = findHeaderColumn(normH, ['id contrato', 'id cliente'], 1);
+    const colDoc = findHeaderColumn(normH, ['documento na exportacao', 'documento'], 2);
+    const colStatus = findHeaderColumn(normH, ['status da exportacao', 'status'], 3);
+    const colData = findHeaderColumn(normH, ['criado em', 'data'], 4);
+
+    for (let i = hIdx + 1; i < zapRows.length; i++) {
+      const row = zapRows[i] ?? [];
+      const idCliente = String(row[colIdCli] ?? '').trim();
+      const documento = String(row[colDoc] ?? '').trim();
+      if (!documento && !idCliente) continue;
+      zapsignConferencia.push({
+        idCliente,
+        documento,
+        status: String(row[colStatus] ?? '').trim(),
+        dataAssinatura: parseFlexibleDateISO(row[colData]) ?? '',
+      });
+    }
+  }
+
+  // 6. Aba "Dashboard" (C4 mês ref, B7/F7/J7 e B10/F10/J10)
+  let dashboard: AppsScriptDashboardSnapshot | undefined;
+  const dashRows = findTabRowsByName(tabRowsByTitle, ['Dashboard']);
+  if (dashRows && dashRows.length >= 10) {
+    const mesReferencia =
+      parsePortugueseMonthKey(dashRows[3]?.[2]) || todayISO.slice(0, 7);
+    const saldoTotalAReceber = parseBRLAmount(dashRows[6]?.[1]);
+    const totalJaRecebido = parseBRLAmount(dashRows[6]?.[5]);
+    const parcelasAtrasadasValor = parseBRLAmount(dashRows[6]?.[9]);
+    const previstoNoMes = parseBRLAmount(dashRows[9]?.[1]);
+    const recebidoNoMes = parseBRLAmount(dashRows[9]?.[5]);
+    const faltaParcelasMes = parseBRLAmount(dashRows[9]?.[9]);
+
+    let datadasCents = 0;
+    let semDataBrutoCents = 0;
+    let atrasadasCount = 0;
+    for (const p of parcelas) {
+      const faltaCents = toCents(Number(p.faltaReceber ?? 0));
+      if (faltaCents <= 0) continue;
+      if (p.dataConfirmada === true) {
+        datadasCents += faltaCents;
+        if (p.vencimento && p.vencimento < todayISO) {
+          atrasadasCount += 1;
+        }
+      } else {
+        semDataBrutoCents += faltaCents;
+      }
+    }
+
+    let creditoCents = 0;
+    for (const pay of pagamentos) {
+      if (!String(pay.idParcela ?? '').trim()) {
+        creditoCents += toCents(Number(pay.valorAtivo ?? pay.valor ?? 0));
+      }
+    }
+
+    dashboard = {
+      mesReferencia,
+      saldoTotalAReceber,
+      saldoParcelasDatadas: fromCents(datadasCents),
+      saldoSemData: fromCents(Math.max(0, semDataBrutoCents - creditoCents)),
+      creditoAVincular: fromCents(creditoCents),
+      totalJaRecebido,
+      recebidoNoMes,
+      previstoNoMes,
+      parcelasAtrasadasValor,
+      parcelasAtrasadasCount: atrasadasCount,
+      faltaParcelasMes,
+      fromOfficialSheetTab: true,
+    };
+  }
+
+  return {
+    dashboard: dashboard as AppsScriptPayload['dashboard'],
+    clientes,
+    parcelas,
+    pagamentos,
+    contratos,
+    zapsignConferencia,
+    driveEtapas: options?.driveEtapas ?? [],
+    eventosAgenda: options?.calendarEvents ?? [],
+  };
 }

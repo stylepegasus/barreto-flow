@@ -212,7 +212,7 @@ export function calculateDashboardKPIs(
     const remainingCents = getInstallmentRemainingCents(item);
     const receivedCents = getInstallmentReceivedCents(item);
 
-    if (item.dueDate.startsWith(effectiveMonthKey)) {
+    if (item.isDateConfirmed !== false && item.dueDate.startsWith(effectiveMonthKey)) {
       previstoNoMesCents += amountCents;
       faltaNoMesCents += remainingCents;
     }
@@ -438,7 +438,7 @@ export function calculateMonthlyChartData(
     for (const client of clients) {
       if (client.isCanceled) continue;
       for (const inst of client.installments) {
-        if (inst.dueDate.startsWith(monthKey)) {
+        if (inst.isDateConfirmed !== false && inst.dueDate.startsWith(monthKey)) {
           previstoCents += Math.max(0, toCents(inst.amount));
         }
         if (!hasPaymentsLedger) {
@@ -543,9 +543,14 @@ export function calculateClientTotals(
     (sum, i) => sum + getInstallmentReceivedCents(i),
     0
   );
-  const totalPagoCents =
+  const installmentBasedPaidCents =
     receivedFromInstallmentsCents +
     Math.max(0, toCents(client.unlinkedCredit ?? 0));
+  const sheetTotalPaidCents =
+    client.sheetTotalPaid !== undefined && Number.isFinite(client.sheetTotalPaid)
+      ? Math.max(0, toCents(client.sheetTotalPaid))
+      : 0;
+  const totalPagoCents = Math.max(installmentBasedPaidCents, sheetTotalPaidCents);
   const totalContratadoCents = Math.max(0, toCents(client.contractedTotal));
   const saldoRestanteCents = Math.max(0, totalContratadoCents - totalPagoCents);
 

@@ -38,6 +38,12 @@ import {
   mapAppsScriptPayload,
   type EnrichedAppsScriptSyncResult,
 } from './src/utils/appsScriptMapper.ts';
+import {
+  fetchDriveFileFromGoogleCloudAPI,
+  fetchWorkspaceFromGoogleCloudAPIs,
+  getCloudRunServiceAccountEmail,
+  resolveGoogleCloudNativeConfig,
+} from './src/utils/googleCloudWorkspace.ts';
 import { getTodayISO } from './src/utils/honorariosLogic.ts';
 import { normalizeText } from './src/utils/sheetArchitecture.ts';
 
@@ -51,10 +57,13 @@ const ALLOWED_APPS_SCRIPT_HOSTS = new Set([
   'script.google.com',
   'script.googleusercontent.com',
 ]);
+const SERVER_WORKSPACE_KEY = 'official-ssot-portfolio';
 const WORKSPACE_CACHE_FRESH_TTL_MS = 15_000;
-const WORKSPACE_CACHE_STALE_TTL_MS = 30 * 60_000;
+const WORKSPACE_CACHE_STALE_TTL_MS = 60 * 60_000;
 const WORKSPACE_CACHE_MAX_ENTRIES = 4;
-const WORKSPACE_FETCH_TIMEOUT_MS = 65_000;
+const WORKSPACE_FETCH_TIMEOUT_MS = 90_000;
+const WORKSPACE_KEEP_WARM_INTERVAL_MS = 3 * 60_000;
+const NATIVE_GCP_FALLBACK_COOLDOWN_MS = 5 * 60_000;
 const DRIVE_WHITELIST_REFRESH_MIN_AGE_MS = 5_000;
 const DRIVE_FILE_FETCH_TIMEOUT_MS = 35_000;
 const GEMINI_PRIMARY_TIMEOUT_MS = 25_000;
@@ -66,6 +75,50 @@ const ZAPSIGN_DETAIL_CONCURRENCY = 10;
 const ZAPSIGN_DETAIL_TIMEOUT_MS = 6_000;
 const ZAPSIGN_ENRICHMENT_BUDGET_MS = 15_000;
 const SHUTDOWN_TIMEOUT_MS = 8_000;
+
+function logCloudEvent(
+  severity: 'INFO' | 'WARNING' | 'ERROR',
+  component: string,
+  message: string,
+  meta?: Record<string, unknown>
+): void {
+  const safeMsg = redactSensitiveTokens(message).slice(0, 400);
+  const useStructuredJson =
+    Boolean(process.env.K_SERVICE) || process.env.NODE_ENV === 'production';
+
+  if (useStructuredJson) {
+    const entry: Record<string, unknown> = {
+      severity,
+      component,
+      message: safeMsg,
+      timestamp: new Date().toISOString(),
+    };
+    if (meta) {
+      for (const [k, v] of Object.entries(meta)) {
+        entry[k] =
+          typeof v === 'string' ? redactSensitiveTokens(v).slice(0, 240) : v;
+      }
+    }
+    const line = JSON.stringify(entry);
+    if (severity === 'ERROR') {
+      console.error(line);
+    } else if (severity === 'WARNING') {
+      console.warn(line);
+    } else {
+      console.log(line);
+    }
+    return;
+  }
+
+  const prefix = `[${component}]`;
+  if (severity === 'ERROR') {
+    console.error(prefix, safeMsg, meta ?? '');
+  } else if (severity === 'WARNING') {
+    console.warn(prefix, safeMsg, meta ?? '');
+  } else {
+    console.log(prefix, safeMsg, meta ?? '');
+  }
+}
 
 interface ZapSignDocDetailCacheEntry {
   signers: ZapSignSignedDoc['signers'];
@@ -256,13 +309,23 @@ interface ServerWorkspaceCacheEntry {
   cachedAt: number;
   freshUntil: number;
   expiresAt: number;
+  engine: 'google_cloud_native' | 'apps_script_v2';
 }
 
 const serverWorkspaceCache = new Map<string, ServerWorkspaceCacheEntry>();
 const serverWorkspaceInFlight = new Map<
   string,
-  Promise<EnrichedAppsScriptSyncResult>
+  Promise<{
+    data: EnrichedAppsScriptSyncResult;
+    engine: 'google_cloud_native' | 'apps_script_v2';
+  }>
 >();
+
+let activeSyncEngine: 'google_cloud_native' | 'apps_script_v2' | 'uninitialized' =
+  'uninitialized';
+let nativeFallbackCooldownUntil = 0;
+let lastNativeFallbackReason: string | null = null;
+let lastSyncError: string | null = null;
 
 function resolveConfiguredAppsScriptConfig():
   | { ok: true; url: string; secret: string }
@@ -359,11 +422,12 @@ function isDriveFileAllowedInSnapshot(
 }
 
 function storeServerWorkspaceCache(
-  url: string,
-  data: EnrichedAppsScriptSyncResult
+  key: string,
+  data: EnrichedAppsScriptSyncResult,
+  engine: 'google_cloud_native' | 'apps_script_v2'
 ): ServerWorkspaceCacheEntry {
   if (
-    !serverWorkspaceCache.has(url) &&
+    !serverWorkspaceCache.has(key) &&
     serverWorkspaceCache.size >= WORKSPACE_CACHE_MAX_ENTRIES
   ) {
     const oldestKey = serverWorkspaceCache.keys().next().value;
@@ -375,19 +439,20 @@ function storeServerWorkspaceCache(
     cachedAt: now,
     freshUntil: now + WORKSPACE_CACHE_FRESH_TTL_MS,
     expiresAt: now + WORKSPACE_CACHE_STALE_TTL_MS,
+    engine,
   };
-  serverWorkspaceCache.set(url, entry);
+  serverWorkspaceCache.set(key, entry);
+  activeSyncEngine = engine;
+  lastSyncError = null;
   return entry;
 }
 
-async function fetchAndMapWorkspaceFromServer(
+async function fetchAppsScriptWithRetry(
   baseUrl: string,
   secret: string
-): Promise<EnrichedAppsScriptSyncResult> {
-  const existing = serverWorkspaceInFlight.get(baseUrl);
-  if (existing) return existing;
-
-  const job = (async () => {
+): Promise<unknown> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= 2; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(),
@@ -412,19 +477,120 @@ async function fetchAndMapWorkspaceFromServer(
       ) {
         throw new Error('APPS_SCRIPT_REJECTED');
       }
-      const mapped = mapAppsScriptPayload(json);
-      storeServerWorkspaceCache(baseUrl, mapped);
-      return mapped;
+      return json;
+    } catch (err: unknown) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err ?? '');
+      const retryable =
+        attempt === 1 &&
+        msg !== 'APPS_SCRIPT_REJECTED' &&
+        !msg.includes('HTTP_401') &&
+        !msg.includes('HTTP_403');
+      if (!retryable) break;
+      await sleep(1_500);
     } finally {
       clearTimeout(timer);
     }
+  }
+  throw lastErr;
+}
+
+async function fetchAndMapWorkspaceFromServer(): Promise<{
+  data: EnrichedAppsScriptSyncResult;
+  engine: 'google_cloud_native' | 'apps_script_v2';
+}> {
+  const existing = serverWorkspaceInFlight.get(SERVER_WORKSPACE_KEY);
+  if (existing) return existing;
+
+  const job = (async () => {
+    const startedAt = Date.now();
+    const gcpCfg = resolveGoogleCloudNativeConfig();
+    const appsCfg = resolveConfiguredAppsScriptConfig();
+
+    if (!gcpCfg.enabled && !appsCfg.ok) {
+      const msg = appsCfg.ok
+        ? 'Nenhuma origem de sincronização configurada no servidor.'
+        : appsCfg.error;
+      lastSyncError = msg;
+      throw new Error(msg);
+    }
+
+    // 1. Prefer Native Google Cloud APIs (Sheets v4 + Drive v3 + Calendar v3) when enabled & available
+    if (gcpCfg.enabled && Date.now() >= nativeFallbackCooldownUntil) {
+      try {
+        const nativeRes = await fetchWorkspaceFromGoogleCloudAPIs({
+          spreadsheetId: gcpCfg.spreadsheetId,
+          driveRootFolderId: gcpCfg.driveRootFolderId || undefined,
+          calendarId: gcpCfg.calendarId || undefined,
+          todayISO: getTodayISO(),
+        });
+        const mapped = mapAppsScriptPayload(nativeRes.payload, getTodayISO());
+        storeServerWorkspaceCache(
+          SERVER_WORKSPACE_KEY,
+          mapped,
+          'google_cloud_native'
+        );
+        lastNativeFallbackReason = null;
+        logCloudEvent('INFO', 'WorkspaceSync', 'Sincronização via Google Cloud APIs nativas concluída.', {
+          engine: 'google_cloud_native',
+          elapsedMs: Date.now() - startedAt,
+          clientes: mapped.summary.clientesCount,
+          parcelas: mapped.summary.parcelasCount,
+          driveFiles: mapped.summary.driveFilesCount,
+          calendarIncluded: nativeRes.calendarIncluded,
+        });
+        return { data: mapped, engine: 'google_cloud_native' as const };
+      } catch (nativeErr: unknown) {
+        const reason = redactSensitiveTokens(
+          nativeErr instanceof Error ? nativeErr.message : String(nativeErr ?? '')
+        ).slice(0, 120);
+        lastNativeFallbackReason = reason || 'NATIVE_UNAVAILABLE';
+        nativeFallbackCooldownUntil = Date.now() + NATIVE_GCP_FALLBACK_COOLDOWN_MS;
+        logCloudEvent(
+          'WARNING',
+          'WorkspaceSync',
+          'Leitura nativa GCP indisponível; usando fallback Apps Script v2.1.',
+          { reason }
+        );
+        if (!appsCfg.ok) {
+          lastSyncError = appsCfg.error;
+          throw nativeErr;
+        }
+      }
+    }
+
+    // 2. Hardened Google Apps Script v2.1 fallback (server-to-server com APPS_SCRIPT_SECRET)
+    if (!appsCfg.ok) {
+      lastSyncError = appsCfg.error;
+      throw new Error(appsCfg.error);
+    }
+
+    try {
+      const json = await fetchAppsScriptWithRetry(appsCfg.url, appsCfg.secret);
+      const mapped = mapAppsScriptPayload(json, getTodayISO());
+      storeServerWorkspaceCache(SERVER_WORKSPACE_KEY, mapped, 'apps_script_v2');
+      logCloudEvent('INFO', 'WorkspaceSync', 'Sincronização via Apps Script v2.1 concluída.', {
+        engine: 'apps_script_v2',
+        elapsedMs: Date.now() - startedAt,
+        clientes: mapped.summary.clientesCount,
+        parcelas: mapped.summary.parcelasCount,
+        driveFiles: mapped.summary.driveFilesCount,
+        eventosAgenda: mapped.summary.eventosAgendaCount,
+      });
+      return { data: mapped, engine: 'apps_script_v2' as const };
+    } catch (err: unknown) {
+      lastSyncError = redactSensitiveTokens(
+        err instanceof Error ? err.message : String(err ?? 'Erro de sincronização')
+      ).slice(0, 200);
+      throw err;
+    }
   })();
 
-  serverWorkspaceInFlight.set(baseUrl, job);
+  serverWorkspaceInFlight.set(SERVER_WORKSPACE_KEY, job);
   try {
     return await job;
   } finally {
-    serverWorkspaceInFlight.delete(baseUrl);
+    serverWorkspaceInFlight.delete(SERVER_WORKSPACE_KEY);
   }
 }
 
@@ -435,26 +601,29 @@ async function getOrFetchServerWorkspaceSnapshot(options?: {
   cacheStatus: 'HIT' | 'STALE' | 'MISS';
   cachedAt: number;
   revalidating: boolean;
+  syncEngine: 'google_cloud_native' | 'apps_script_v2';
 }> {
-  const cfg = resolveConfiguredAppsScriptConfig();
-  if (!cfg.ok) {
-    throw new Error(cfg.error);
+  const gcpCfg = resolveGoogleCloudNativeConfig();
+  const appsCfg = resolveConfiguredAppsScriptConfig();
+  if (!gcpCfg.enabled && !appsCfg.ok) {
+    throw new Error(appsCfg.ok ? 'Integração não configurada.' : appsCfg.error);
   }
 
   const now = Date.now();
-  const cached = !options?.forceRefresh
-    ? serverWorkspaceCache.get(cfg.url)
-    : undefined;
+  const existingCached = serverWorkspaceCache.get(SERVER_WORKSPACE_KEY);
+  const cached = !options?.forceRefresh ? existingCached : undefined;
 
   if (cached && now <= cached.expiresAt) {
     const isFresh = now <= cached.freshUntil;
     if (!isFresh) {
-      void fetchAndMapWorkspaceFromServer(cfg.url, cfg.secret).catch((err) => {
-        console.error(
-          '[Workspace SWR] Falha na revalidação em background:',
-          redactSensitiveTokens(
-            err instanceof Error ? err.message : String(err ?? '')
-          ).slice(0, 240)
+      void fetchAndMapWorkspaceFromServer().catch((err) => {
+        logCloudEvent(
+          'WARNING',
+          'WorkspaceSWR',
+          'Falha na revalidação em segundo plano (mantendo snapshot em cache).',
+          {
+            error: err instanceof Error ? err.message : String(err ?? ''),
+          }
         );
       });
     }
@@ -463,17 +632,39 @@ async function getOrFetchServerWorkspaceSnapshot(options?: {
       cacheStatus: isFresh ? 'HIT' : 'STALE',
       cachedAt: cached.cachedAt,
       revalidating: !isFresh,
+      syncEngine: cached.engine,
     };
   }
 
-  const fresh = await fetchAndMapWorkspaceFromServer(cfg.url, cfg.secret);
-  const entry = serverWorkspaceCache.get(cfg.url);
-  return {
-    data: fresh,
-    cacheStatus: 'MISS',
-    cachedAt: entry?.cachedAt ?? Date.now(),
-    revalidating: false,
-  };
+  try {
+    const fresh = await fetchAndMapWorkspaceFromServer();
+    const entry = serverWorkspaceCache.get(SERVER_WORKSPACE_KEY);
+    return {
+      data: fresh.data,
+      cacheStatus: 'MISS',
+      cachedAt: entry?.cachedAt ?? Date.now(),
+      revalidating: false,
+      syncEngine: fresh.engine,
+    };
+  } catch (err: unknown) {
+    // Stale-on-error resilience: never break the office dashboard if a previous valid snapshot exists
+    if (existingCached) {
+      logCloudEvent(
+        'WARNING',
+        'WorkspaceSWR',
+        'Servindo último snapshot válido em cache após falha temporária de atualização.',
+        { error: err instanceof Error ? err.message : String(err ?? '') }
+      );
+      return {
+        data: existingCached.data,
+        cacheStatus: 'STALE',
+        cachedAt: existingCached.cachedAt,
+        revalidating: false,
+        syncEngine: existingCached.engine,
+      };
+    }
+    throw err;
+  }
 }
 
 function paginateWorkspaceResult(
@@ -1238,10 +1429,67 @@ async function startServer() {
     }
   });
 
+  app.get('/api/workspace/status', requireAuthorizedUser, async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const gcpCfg = resolveGoogleCloudNativeConfig();
+    const appsCfg = resolveConfiguredAppsScriptConfig();
+    const cached = serverWorkspaceCache.get(SERVER_WORKSPACE_KEY);
+    const now = Date.now();
+    const cacheStatus: 'WARM' | 'STALE' | 'EMPTY' = !cached
+      ? 'EMPTY'
+      : now <= cached.freshUntil
+        ? 'WARM'
+        : 'STALE';
+    const serviceAccountEmail = await getCloudRunServiceAccountEmail();
+    const zapToken = String(process.env.ZAPSIGN_API_TOKEN ?? '').trim();
+    const geminiKey = String(process.env.GEMINI_API_KEY ?? '').trim();
+
+    res.json({
+      ok: Boolean(cached || appsCfg.ok || gcpCfg.enabled),
+      service: process.env.K_SERVICE || 'barreto-flow-local',
+      revision: process.env.K_REVISION || 'local-dev',
+      region: process.env.CLOUD_RUN_REGION || 'europe-west1',
+      readOnlyMode: isServerReadOnlyMode(),
+      syncEngine: activeSyncEngine,
+      cacheStatus,
+      cacheAgeSeconds: cached ? Math.max(0, Math.floor((now - cached.cachedAt) / 1000)) : null,
+      lastSyncedAt: cached ? new Date(cached.cachedAt).toISOString() : null,
+      clientsCount: cached?.data.summary.clientesCount ?? 0,
+      parcelasCount: cached?.data.summary.parcelasCount ?? 0,
+      pagamentosCount: cached?.data.summary.pagamentosCount ?? 0,
+      driveFilesCount: cached?.data.summary.driveFilesCount ?? 0,
+      calendarEventsCount: cached?.data.summary.eventosAgendaCount ?? 0,
+      integrations: {
+        googleCloudNative: {
+          configured: gcpCfg.enabled,
+          active: activeSyncEngine === 'google_cloud_native',
+          spreadsheetIdConfigured: Boolean(gcpCfg.spreadsheetId),
+          driveRootFolderConfigured: Boolean(gcpCfg.driveRootFolderId),
+          serviceAccountEmail,
+          lastFallbackReason: lastNativeFallbackReason,
+        },
+        appsScript: {
+          configured: appsCfg.ok,
+        },
+        zapSign: {
+          configured: Boolean(zapToken && zapToken !== 'MY_ZAPSIGN_API_TOKEN'),
+        },
+        geminiDona: {
+          configured: Boolean(geminiKey && geminiKey !== 'MY_GEMINI_API_KEY'),
+        },
+        firebaseAuth: {
+          projectId: FIREBASE_PROJECT_ID,
+        },
+      },
+      lastSyncError,
+    });
+  });
+
   app.get('/api/workspace/sync', requireAuthorizedUser, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const gcpCfg = resolveGoogleCloudNativeConfig();
     const cfg = resolveConfiguredAppsScriptConfig();
-    if (!cfg.ok) {
+    if (!gcpCfg.enabled && !cfg.ok) {
       res.status(cfg.status).json({ error: cfg.error });
       return;
     }
@@ -1270,21 +1518,20 @@ async function startServer() {
         req.query.pageSize
       );
       res.setHeader('X-Cache', snapshot.cacheStatus);
+      res.setHeader('X-Sync-Engine', snapshot.syncEngine);
       res.json({
         ...payload,
         cache: {
           status: snapshot.cacheStatus,
           cachedAt: new Date(snapshot.cachedAt).toISOString(),
           revalidating: snapshot.revalidating,
+          syncEngine: snapshot.syncEngine,
         },
       });
     } catch (err: unknown) {
-      console.error(
-        '[Workspace Sync] Erro ao sincronizar carteira:',
-        redactSensitiveTokens(
-          err instanceof Error ? err.message : String(err ?? '')
-        ).slice(0, 240)
-      );
+      logCloudEvent('ERROR', 'WorkspaceSync', 'Erro ao sincronizar carteira:', {
+        error: err instanceof Error ? err.message : String(err ?? ''),
+      });
       res.status(502).json({
         error:
           'Falha ao sincronizar a planilha e os reflexos do Google Workspace no servidor.',
@@ -1318,8 +1565,9 @@ async function startServer() {
         return;
       }
 
+      const gcpCfg = resolveGoogleCloudNativeConfig();
       const cfg = resolveConfiguredAppsScriptConfig();
-      if (!cfg.ok) {
+      if (!gcpCfg.enabled && !cfg.ok) {
         res.status(cfg.status).json({ error: cfg.error });
         return;
       }
@@ -1339,12 +1587,9 @@ async function startServer() {
           allowedFile = isDriveFileAllowedInSnapshot(refreshed.data, fileId);
         }
       } catch (wlErr: unknown) {
-        console.error(
-          '[Workspace Drive File] Falha ao validar lista branca de arquivos:',
-          redactSensitiveTokens(
-            wlErr instanceof Error ? wlErr.message : String(wlErr ?? '')
-          ).slice(0, 240)
-        );
+        logCloudEvent('ERROR', 'WorkspaceDriveFile', 'Falha ao validar lista branca de arquivos:', {
+          error: wlErr instanceof Error ? wlErr.message : String(wlErr ?? ''),
+        });
         res.status(502).json({
           error:
             'Não foi possível validar a permissão do documento na carteira ativa. Tente novamente.',
@@ -1357,6 +1602,58 @@ async function startServer() {
           error:
             'Acesso negado: o documento solicitado não pertence à carteira ativa de clientes.',
         });
+        return;
+      }
+
+      // Fast path: try Native Google Cloud Drive API v3 when active
+      if (
+        activeSyncEngine === 'google_cloud_native' &&
+        gcpCfg.driveRootFolderId
+      ) {
+        try {
+          const nativeFile = await fetchDriveFileFromGoogleCloudAPI({
+            fileId,
+            rootFolderId: gcpCfg.driveRootFolderId,
+          });
+          res.json(nativeFile);
+          return;
+        } catch (nativeDriveErr: unknown) {
+          const code =
+            nativeDriveErr instanceof Error ? nativeDriveErr.message : '';
+          if (code === 'DRIVE_FILE_TOO_LARGE') {
+            res.status(413).json({
+              error:
+                'O arquivo selecionado excede o limite de 12 MB suportado para análise.',
+            });
+            return;
+          }
+          if (code === 'DRIVE_UNSUPPORTED_MIME') {
+            res.status(415).json({
+              error:
+                'Tipo de arquivo não suportado para análise direta. Utilize PDF, Google Docs, DOCX, TXT ou imagem.',
+            });
+            return;
+          }
+          if (code === 'DRIVE_FILE_OUTSIDE_ROOT' || code === 'DRIVE_FILE_TRASHED') {
+            res.status(403).json({
+              error:
+                'Acesso negado ao documento solicitado no Google Drive.',
+            });
+            return;
+          }
+          // Otherwise fall through to Apps Script v2.1
+          if (!cfg.ok) {
+            res.status(502).json({
+              error:
+                'Falha ao consultar o documento no Google Drive. Tente novamente em instantes.',
+            });
+            return;
+          }
+        }
+      }
+
+      if (!cfg.ok) {
+        res.status(cfg.status).json({ error: cfg.error });
         return;
       }
 
@@ -1570,28 +1867,66 @@ async function startServer() {
     }
   );
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(
-      `Barreto Flow server running on http://0.0.0.0:${PORT} (mode=${isProduction ? 'production' : 'development'})`
+  let keepWarmTimer: ReturnType<typeof setInterval> | null = null;
+  let startupWarmTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const scheduleWorkspaceWarmup = () => {
+    const gcpCfg = resolveGoogleCloudNativeConfig();
+    const appsCfg = resolveConfiguredAppsScriptConfig();
+    if (!gcpCfg.enabled && !appsCfg.ok) return;
+
+    const triggerWarm = (reason: string) => {
+      if (isShuttingDown) return;
+      void fetchAndMapWorkspaceFromServer().catch((err: unknown) => {
+        logCloudEvent('WARNING', 'WorkspaceWarmup', `Pré-aquecimento (${reason}) falhou.`, {
+          error: err instanceof Error ? err.message : String(err ?? ''),
+        });
+      });
+    };
+
+    startupWarmTimer = setTimeout(() => triggerWarm('startup'), 1_500);
+    startupWarmTimer.unref();
+
+    keepWarmTimer = setInterval(
+      () => triggerWarm('keep-warm'),
+      WORKSPACE_KEEP_WARM_INTERVAL_MS
     );
+    keepWarmTimer.unref();
+  };
+
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    logCloudEvent(
+      'INFO',
+      'Server',
+      `Barreto Flow server running on http://0.0.0.0:${PORT}`,
+      {
+        mode: isProduction ? 'production' : 'development',
+        service: process.env.K_SERVICE || 'local',
+        revision: process.env.K_REVISION || 'local',
+      }
+    );
+    scheduleWorkspaceWarmup();
   });
 
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
 
   server.on('error', (err: NodeJS.ErrnoException) => {
-    console.error(
-      '[Barreto Flow] Falha fatal ao escutar porta:',
-      redactSensitiveTokens(err.message).slice(0, 300)
-    );
+    logCloudEvent('ERROR', 'Server', 'Falha fatal ao escutar porta:', {
+      error: err.message,
+    });
     process.exit(1);
   });
 
   const gracefulShutdown = (signal: string, exitCode = 0) => {
     if (isShuttingDown) return;
     isShuttingDown = true;
-    console.log(
-      `[Barreto Flow] Recebido ${signal}. Encerrando servidor com segurança...`
+    if (startupWarmTimer) clearTimeout(startupWarmTimer);
+    if (keepWarmTimer) clearInterval(keepWarmTimer);
+    logCloudEvent(
+      'INFO',
+      'Server',
+      `Recebido ${signal}. Encerrando servidor com segurança...`
     );
     const forceTimer = setTimeout(() => {
       console.error(

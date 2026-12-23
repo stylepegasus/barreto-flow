@@ -19,6 +19,7 @@ import {
   validateAppsScriptUrl,
 } from './honorariosLogic';
 import { createDemoClients } from '../data/demoData';
+import type { ClientCase } from '../types/honorarios';
 
 const TODAY = '2026-11-14';
 
@@ -354,4 +355,77 @@ test('Phase 2: canceled client status, filterClients active default, partial ins
   assert.equal(safeExternalHttpsUrl('data:text/html,<script>alert(1)</script>'), null);
   assert.equal(safeExternalHttpsUrl('http://drive.google.com/file/d/abc'), null);
   assert.equal(safeExternalHttpsUrl(''), null);
+});
+
+test('excludes unconfirmed-date paid installments from previsto and honors sheetTotalPaid in calculateClientTotals', () => {
+  const clients: ClientCase[] = [
+    {
+      id: 'BA-004',
+      fullName: 'Robson Teodoro Vilela',
+      phone: '',
+      caseType: 'Direito de Família',
+      driveStage: '01- Etapa Luis',
+      driveFolderUrl: 'https://drive.google.com/drive/folders/abc',
+      modality: 'Parcelado',
+      contractedTotal: 2500,
+      sheetTotalPaid: 2500,
+      sheetRemainingBalance: 0,
+      installments: [
+        {
+          id: 'BA-004-01',
+          clientId: 'BA-004',
+          clientName: 'Robson Teodoro Vilela',
+          installmentNumber: 1,
+          totalInstallments: 1,
+          amount: 2500,
+          receivedAmount: 2500,
+          remainingAmount: 0,
+          dueDate: '2026-10-21',
+          paidDate: '2026-10-21',
+          isDateConfirmed: false,
+        },
+      ],
+    },
+    {
+      id: 'BA-041',
+      fullName: 'Edimarcia Ferreira da Silva',
+      phone: '',
+      caseType: 'Direito de Família',
+      driveStage: '01- Etapa Luis',
+      driveFolderUrl: 'https://drive.google.com/drive/folders/def',
+      modality: 'Parcelado',
+      contractedTotal: 5000,
+      sheetTotalPaid: 5000,
+      sheetRemainingBalance: 0,
+      installments: [
+        {
+          id: 'BA-041-01',
+          clientId: 'BA-041',
+          clientName: 'Edimarcia Ferreira da Silva',
+          installmentNumber: 1,
+          totalInstallments: 2,
+          amount: 3000,
+          receivedAmount: 3000,
+          remainingAmount: 0,
+          dueDate: '2026-09-10',
+          paidDate: '2026-09-10',
+          isDateConfirmed: true,
+        },
+      ],
+    },
+  ];
+
+  // Unconfirmed-date installment must NOT inflate Out/2026 previsto
+  const octKpis = calculateDashboardKPIs(clients, '2026-12-23', '2026-10');
+  assert.equal(octKpis.previstoNoMes, 0);
+
+  const chart = calculateMonthlyChartData(clients, 2026, 12);
+  const octPoint = chart.find((p) => p.monthKey === '2026-10');
+  assert.equal(octPoint?.previsto, 0);
+
+  // Client with undated paid installment reflected in sheetTotalPaid must show Quitado (saldo 0)
+  const edimarciaTotals = calculateClientTotals(clients[1], '2026-12-23');
+  assert.equal(edimarciaTotals.totalPago, 5000);
+  assert.equal(edimarciaTotals.saldoRestante, 0);
+  assert.equal(edimarciaTotals.situacao, 'Quitado');
 });

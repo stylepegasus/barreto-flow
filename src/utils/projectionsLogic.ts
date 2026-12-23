@@ -243,7 +243,7 @@ export function buildProjectionsChartData(
 
     for (const client of activeClients) {
       for (const inst of client.installments) {
-        if (inst.dueDate.startsWith(monthKey)) {
+        if (inst.isDateConfirmed !== false && inst.dueDate.startsWith(monthKey)) {
           previstoCents += Math.max(0, toCents(inst.amount));
         }
         if (!hasPaymentsLedger) {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   CheckCircle2,
+  Cloud,
   FolderOpen,
   RefreshCw,
   RotateCcw,
@@ -18,6 +19,7 @@ import {
   SyncConfig,
   WorkspaceArchitectureSnapshot,
 } from '../types/honorarios';
+import type { WorkspaceRuntimeStatus } from '../services/googleWorkspace';
 import { formatArchitectureReport } from '../utils/sheetArchitecture';
 import { safeExternalHttpsUrl } from '../utils/honorariosLogic';
 
@@ -29,6 +31,9 @@ interface SettingsViewProps {
   syncMessage: { type: 'success' | 'error'; text: string } | null;
   architectureSnapshot: WorkspaceArchitectureSnapshot | null;
   appsScriptSummary: AppsScriptSyncResult['summary'] | null;
+  runtimeStatus?: WorkspaceRuntimeStatus | null;
+  isLoadingRuntimeStatus?: boolean;
+  onRefreshRuntimeStatus?: () => void;
   onGoogleSignIn: () => Promise<void>;
   onGoogleSignOut: () => Promise<void>;
   onSyncGoogleWorkspace: (
@@ -50,6 +55,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   syncMessage,
   architectureSnapshot,
   appsScriptSummary,
+  runtimeStatus,
+  isLoadingRuntimeStatus = false,
+  onRefreshRuntimeStatus,
   onGoogleSignIn,
   onGoogleSignOut,
   onSyncGoogleWorkspace,
@@ -100,6 +108,127 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         >
           {syncMessage.text}
         </div>
+      )}
+
+      {/* Status da Infraestrutura Google Cloud */}
+      {runtimeStatus && (
+        <section
+          data-testid="gcp-runtime-status-card"
+          className="rounded-xl border border-[#313131]/12 bg-white p-5 space-y-4"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="rounded-lg bg-[#F6F3EC] p-2.5 text-[#8D6A14] shrink-0">
+                <Cloud className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="font-serif text-base font-bold text-[#313131]">
+                  Infraestrutura Google Cloud &amp; Motor de Leitura
+                </h2>
+                <p className="mt-0.5 text-xs text-[#313131]/70">
+                  Serviço <code className="font-semibold">{runtimeStatus.service}</code> · Revisão{' '}
+                  <code>{runtimeStatus.revision}</code> · Motor ativo:{' '}
+                  <strong className="text-[#313131]">
+                    {runtimeStatus.syncEngine === 'google_cloud_native'
+                      ? 'Google Cloud APIs Nativas (Sheets v4 + Drive v3)'
+                      : runtimeStatus.syncEngine === 'apps_script_v2'
+                        ? 'Apps Script v2.1 Blindado (Server-to-Server)'
+                        : 'Aguardando primeira sincronização'}
+                  </strong>
+                </p>
+              </div>
+            </div>
+            {onRefreshRuntimeStatus && (
+              <button
+                type="button"
+                onClick={onRefreshRuntimeStatus}
+                disabled={isLoadingRuntimeStatus}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#313131]/20 bg-[#F6F3EC] px-3 py-1.5 text-xs font-medium text-[#313131] hover:border-[#DCB14A] hover:bg-white disabled:opacity-50 whitespace-nowrap shrink-0 self-start sm:self-center"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 text-[#8D6A14] ${
+                    isLoadingRuntimeStatus ? 'animate-spin' : ''
+                  }`}
+                />
+                Atualizar status
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 text-xs">
+            <div className="rounded-lg bg-[#F6F3EC] px-3 py-2">
+              <p className="text-[#313131]/60">Cache Servidor</p>
+              <p className="mt-0.5 font-semibold text-[#313131] tabular-nums">
+                {runtimeStatus.cacheStatus === 'WARM'
+                  ? 'Aquecido'
+                  : runtimeStatus.cacheStatus === 'STALE'
+                    ? 'Em revalidação'
+                    : 'Frio'}
+                {runtimeStatus.cacheAgeSeconds !== null
+                  ? ` (${runtimeStatus.cacheAgeSeconds}s)`
+                  : ''}
+              </p>
+            </div>
+            <div className="rounded-lg bg-[#F6F3EC] px-3 py-2">
+              <p className="text-[#313131]/60">Planilha SSOT</p>
+              <p className="mt-0.5 font-semibold text-emerald-800">
+                {runtimeStatus.integrations.appsScript.configured ||
+                runtimeStatus.integrations.googleCloudNative.configured
+                  ? 'Conectada'
+                  : 'Pendente'}
+              </p>
+            </div>
+            <div className="rounded-lg bg-[#F6F3EC] px-3 py-2">
+              <p className="text-[#313131]/60">ZapSign</p>
+              <p
+                className={`mt-0.5 font-semibold ${
+                  runtimeStatus.integrations.zapSign.configured
+                    ? 'text-emerald-800'
+                    : 'text-amber-800'
+                }`}
+              >
+                {runtimeStatus.integrations.zapSign.configured
+                  ? 'Ativo'
+                  : 'Não configurado'}
+              </p>
+            </div>
+            <div className="rounded-lg bg-[#F6F3EC] px-3 py-2">
+              <p className="text-[#313131]/60">Assistente Dona</p>
+              <p
+                className={`mt-0.5 font-semibold ${
+                  runtimeStatus.integrations.geminiDona.configured
+                    ? 'text-emerald-800'
+                    : 'text-amber-800'
+                }`}
+              >
+                {runtimeStatus.integrations.geminiDona.configured
+                  ? 'Gemini Ativo'
+                  : 'Pendente'}
+              </p>
+            </div>
+            <div className="rounded-lg bg-[#F6F3EC] px-3 py-2">
+              <p className="text-[#313131]/60">Firebase Auth</p>
+              <p className="mt-0.5 font-semibold text-emerald-800 truncate">
+                Ativo
+              </p>
+            </div>
+          </div>
+
+          {runtimeStatus.integrations.googleCloudNative.configured &&
+            !runtimeStatus.integrations.googleCloudNative.active &&
+            runtimeStatus.integrations.googleCloudNative.serviceAccountEmail && (
+              <p className="rounded-lg border border-[#DCB14A]/45 bg-[#F6F3EC]/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#313131]/80">
+                <strong className="text-[#313131]">
+                  Dica de performance Google Cloud (~1s por leitura):
+                </strong>{' '}
+                o painel está operando normalmente via Apps Script v2.1 com cache pré-aquecido. Para ativar leitura direta pelas APIs nativas do Google Cloud (Sheets v4 + Drive v3), compartilhe a planilha como <strong>Leitor</strong> com{' '}
+                <code className="font-semibold text-[#313131]">
+                  {runtimeStatus.integrations.googleCloudNative.serviceAccountEmail}
+                </code>
+                .
+              </p>
+            )}
+        </section>
       )}
 
       {/* Proteção Somente Leitura */}
