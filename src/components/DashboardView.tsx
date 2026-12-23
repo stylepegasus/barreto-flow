@@ -174,7 +174,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const calendarNotRead = Boolean(agenda.naoConferida);
   // Agenda só de diagnóstico não entra na contagem de problemas.
   const contaAgenda = (n: number) => (calendarAudit?.diagnostico ? 0 : n);
-  const unmatchedEventsCount = contaAgenda(agenda.eventosSemCasamento.length);
+  const infoEventsCount = contaAgenda(
+    agenda.eventosSemCasamento.filter((a) => a.severidade === 'info').length
+  );
+  const unmatchedEventsCount =
+    contaAgenda(agenda.eventosSemCasamento.length) - infoEventsCount;
   const divergentDataCount = contaAgenda(agenda.dadosDivergentes.length);
   const divergentNamesCount = agenda.nomesDivergentes.filter(
     (n) => n.fonte === 'drive' || !calendarAudit?.diagnostico
@@ -184,7 +188,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     effectiveParseIssues.length > 0 ||
     clientsWithWarningsCount > 0 ||
     calendarNotRead ||
-    unmatchedEventsCount + divergentDataCount + divergentNamesCount > 0 ||
+    unmatchedEventsCount +
+      infoEventsCount +
+      divergentDataCount +
+      divergentNamesCount >
+      0 ||
     Boolean(driveUnavailable);
 
   const auditItems: ZapSignCrossReferenceItem[] = useMemo(() => {
@@ -537,6 +545,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       }`
                     : null,
                   driveUnavailable ? 'Drive NÃO lido' : null,
+                  infoEventsCount > 0
+                    ? `${infoEventsCount} ${
+                        infoEventsCount === 1
+                          ? 'aviso informativo da agenda'
+                          : 'avisos informativos da agenda'
+                      }`
+                    : null,
                 ]
                   .filter(Boolean)
                   .join(' · ')}

@@ -229,6 +229,35 @@ const STATUS_LEITURA = new Set<AgendaLeitura['status']>([
 ]);
 
 /**
+ * Só a agenda configurada vale como conferida, inteira ou em parte. O Code.gs
+ * 2.2 dizia "lida" sem informar qual agenda leu: serve de diagnóstico.
+ */
+function exigirAgendaDeCobrancas(
+  leitura: AgendaLeitura,
+  versaoContrato?: unknown
+): AgendaLeitura {
+  if (
+    leitura.origem === 'agenda_configurada' ||
+    (leitura.status !== 'lida' && leitura.status !== 'parcial')
+  ) {
+    return leitura;
+  }
+  const versao = String(versaoContrato ?? '').match(/^\d+\.\d+/)?.[0];
+  return {
+    ...leitura,
+    status: 'nao_confirmada',
+    motivo: [
+      leitura.motivo,
+      leitura.origem === 'agenda_padrao'
+        ? undefined
+        : `O Apps Script${versao ? ` ${versao}` : ''} não informa qual agenda leu. Publique o Code.gs atual na mesma implantação.`,
+    ]
+      .filter(Boolean)
+      .join(' '),
+  };
+}
+
+/**
  * Situação da leitura informada pela origem. Versões antigas do Apps Script não
  * a informam e liam a agenda padrão da conta: não provam nada sobre a agenda de
  * cobranças, com ou sem eventos.
@@ -245,17 +274,7 @@ export function resolverLeituraAgenda(payload: {
     typeof informada === 'object' &&
     STATUS_LEITURA.has(informada.status)
   ) {
-    // Só a agenda configurada vale como conferida. O Code.gs 2.2 dizia "lida"
-    // mesmo lendo a agenda padrão, sem informar a origem.
-    return informada.status === 'lida' && informada.origem !== 'agenda_configurada'
-      ? {
-          ...informada,
-          status: 'nao_confirmada',
-          motivo:
-            informada.motivo ??
-            'A origem não confirmou que leu a agenda de cobranças definida em GOOGLE_CALENDAR_ID.',
-        }
-      : informada;
+    return exigirAgendaDeCobrancas(informada, payload.versaoContrato);
   }
   if (!Array.isArray(payload.eventosAgenda) || payload.eventosAgenda.length === 0) {
     return {
@@ -673,6 +692,10 @@ function nomeClienteNaPasta(pasta: string, cliente: string): string {
     : (extrairNome(limpo) ?? limpo);
 }
 
+/** "01- Etapa Luis": contrato recém-chegado, que pode ainda não estar na planilha. */
+const ehPrimeiraEtapa = (etapa: string) =>
+  /^0?1\b.*\bluis\b/.test(normalizeText(etapa));
+
 const situacaoPrecisaAtencao = (s: SituacaoEvento) =>
   s === 'sem_parcela' ||
   s === 'so_no_drive' ||
@@ -695,7 +718,8 @@ export function conciliarAgenda(entrada: {
   leitura: AgendaLeitura;
   hojeISO?: string;
 }): AuditoriaAgenda {
-  const { clientes, leitura } = entrada;
+  const { clientes } = entrada;
+  const leitura = exigirAgendaDeCobrancas(entrada.leitura);
   const hoje = entrada.hojeISO ?? hojeEmSaoPaulo();
   const driveLido = entrada.driveLido ?? true;
   const verificavel = leitura.status === 'lida';
@@ -895,10 +919,14 @@ export function conciliarAgenda(entrada: {
           nome: evento.nomeNoEvento,
         });
       }
+      const contratoNovo = ehPrimeiraEtapa(evento.etapaDrive);
       alertar(
         evento,
         'SO_NO_DRIVE',
-        `${rotulo(evento)}: "${evento.nomeNoEvento}" tem pasta no Drive (${evento.etapaDrive || 'etapa não informada'}), mas não consta na planilha.`
+        `${rotulo(evento)}: "${evento.nomeNoEvento}" tem pasta no Drive (${evento.etapaDrive || 'etapa não informada'}), mas não consta na planilha.${
+          contratoNovo ? ' Contrato ainda na primeira etapa; falta o cadastro.' : ''
+        }`,
+        contratoNovo ? 'info' : 'warning'
       );
     } else {
       evento.situacao = 'nao_consta';

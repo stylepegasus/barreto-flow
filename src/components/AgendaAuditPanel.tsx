@@ -124,7 +124,9 @@ export function AgendaAuditPanel({ auditoria, todayISO }: AgendaAuditPanelProps)
         titulo="Eventos sem casamento"
         explicacao="Estão na agenda e não correspondem a nenhuma parcela da planilha."
         vazio={semBase ?? 'Nenhum.'}
-        itens={grupos.eventosSemCasamento.map((a) => a.mensagem)}
+        itens={grupos.eventosSemCasamento.map((a) =>
+          a.severidade === 'info' ? `Informativo: ${a.mensagem}` : a.mensagem
+        )}
       />
       <Grupo
         id="nomes-divergentes"

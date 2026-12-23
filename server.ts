@@ -32,7 +32,7 @@ import type {
   AppsScriptPayload,
   ZapSignSignedDoc,
 } from './src/types/honorarios.ts';
-import { resolverLeituraAgenda } from './src/utils/agendaCobrancas.ts';
+import { complementarAgendaPeloAppsScript } from './src/utils/agendaAppsScript.ts';
 import {
   isExcludedZapSignFolder,
   matchZapSignToClients,
@@ -459,11 +459,10 @@ function storeServerWorkspaceCache(
 }
 
 /**
- * Quando a leitura nativa não alcança a agenda, pede só os eventos ao Apps
- * Script (`acao=lerAgenda`, somente leitura). Se também falhar, a auditoria
- * mostra "agenda não lida": nunca "agenda vazia".
+ * Reserva da agenda pelo Apps Script. Falha de comunicação faz esperar antes de
+ * tentar de novo, para não atrasar cada sincronização; planilha e Drive seguem.
  */
-async function complementarAgendaPeloAppsScript(
+async function complementarAgenda(
   payload: AppsScriptPayload,
   periodo: { de: string; ate: string },
   apps: { url: string; secret: string },
@@ -473,40 +472,27 @@ async function complementarAgendaPeloAppsScript(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AGENDA_FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(
-      buildAppsScriptRequestUrl(apps.url, apps.secret, {
-        acao: 'lerAgenda',
-        ...periodo,
-        ...(calendarId ? { calendarId } : {}),
-      }),
-      { method: 'GET', redirect: 'follow', signal: controller.signal }
-    );
-    if (!res.ok) throw new Error(`HTTP_${res.status}`);
-    const json = (await res.json()) as AppsScriptPayload & { error?: unknown };
-    if (json.error || !Array.isArray(json.eventosAgenda)) {
-      throw new Error('AGENDA_REJEITADA');
+    const r = await complementarAgendaPeloAppsScript({
+      payload,
+      periodo,
+      calendarId,
+      buscar: (params) =>
+        fetch(buildAppsScriptRequestUrl(apps.url, apps.secret, params), {
+          method: 'GET',
+          redirect: 'follow',
+          signal: controller.signal,
+        }),
+    });
+    if (r.falhaDeComunicacao !== undefined) {
+      agendaComplementarCooldownUntil = Date.now() + AGENDA_COOLDOWN_MS;
+      logCloudEvent(
+        'WARNING',
+        'WorkspaceSync',
+        'Agenda não lida pelo Apps Script; a auditoria indicará a falta.',
+        { reason: redactSensitiveTokens(r.falhaDeComunicacao).slice(0, 120) }
+      );
     }
-    const agendaLeitura = resolverLeituraAgenda(json);
-    if (agendaLeitura.status !== 'lida' && json.eventosAgenda.length === 0) {
-      throw new Error('AGENDA_NAO_CONFIRMADA');
-    }
-    // Com a agenda definida no servidor, evento de outra agenda só confundiria:
-    // fica valendo a falha original, com o motivo dela.
-    if (calendarId && agendaLeitura.status === 'nao_confirmada') return payload;
-    return { ...payload, eventosAgenda: json.eventosAgenda, agendaLeitura };
-  } catch (err: unknown) {
-    agendaComplementarCooldownUntil = Date.now() + AGENDA_COOLDOWN_MS;
-    logCloudEvent(
-      'WARNING',
-      'WorkspaceSync',
-      'Agenda não lida pelo Apps Script; a auditoria indicará a falta.',
-      {
-        reason: redactSensitiveTokens(
-          err instanceof Error ? err.message : String(err ?? '')
-        ).slice(0, 120),
-      }
-    );
-    return payload;
+    return r.payload;
   } finally {
     clearTimeout(timer);
   }
@@ -609,7 +595,7 @@ async function fetchAndMapWorkspaceFromServer(): Promise<{
           !nativeRes.calendarIncluded &&
           (nativeRes.payload.eventosAgenda?.length ?? 0) === 0 &&
           appsCfg.ok
-            ? await complementarAgendaPeloAppsScript(
+            ? await complementarAgenda(
                 nativeRes.payload,
                 nativeRes.periodoAgenda,
                 appsCfg,

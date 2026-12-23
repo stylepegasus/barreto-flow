@@ -92,8 +92,8 @@ export async function lerAgendaGoogle(opcoes: {
   } catch (err: unknown) {
     const codigo =
       err instanceof Error && /^CALENDAR_API_HTTP_\d+$/.test(err.message)
-        ? `HTTP ${err.message.slice(-3)}`
-        : 'sem resposta do Google';
+        ? err.message.slice(-3)
+        : undefined;
     return {
       eventos,
       leitura: {
@@ -101,7 +101,10 @@ export async function lerAgendaGoogle(opcoes: {
         origem,
         de,
         ate,
-        motivo: `Motivo: ${codigo}.`,
+        motivo:
+          codigo === '403' || codigo === '404'
+            ? `Esta conta não alcançou a agenda de cobranças (HTTP ${codigo}). Confira o compartilhamento da agenda.`
+            : `Motivo: ${codigo ? `HTTP ${codigo}` : 'sem resposta do Google'}.`,
       },
     };
   }

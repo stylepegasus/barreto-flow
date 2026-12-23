@@ -748,7 +748,7 @@ export function buildPortfolioContextSummary(
     listar(
       'EVENTOS SEM CASAMENTO',
       grupos.eventosSemCasamento.map(
-        (a) => `[${a.codigo}] ${sanitizeContextText(a.mensagem, 260)}`
+        (a) => `[${a.codigo}${a.severidade === 'info' ? ', INFORMATIVO' : ''}] ${sanitizeContextText(a.mensagem, 260)}`
       ),
       15
     );

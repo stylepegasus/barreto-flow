@@ -107,7 +107,7 @@ O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspac
 - **Grupos da auditoria (Dashboard e Dona), sem mistura:**
   1. **Agenda NÃO conferida:** leitura falhou, veio em parte, não está configurada ou não é a agenda de cobranças. Nenhuma parcela é acusada.
   2. **Parcelas pendentes sem evento:** em aberto na planilha, agenda lida, nenhuma cobrança.
-  3. **Eventos sem casamento:** cobrança na agenda sem parcela na planilha (fora da planilha, só no Drive, ambíguo, duplicado, cancelada, sem nome ou sem data).
+  3. **Eventos sem casamento:** cobrança na agenda sem parcela na planilha (fora da planilha, só no Drive, ambíguo, duplicado, cancelada, sem nome ou sem data). Pasta em `01- Etapa Luis` ainda sem cadastro na planilha é aviso informativo, não erro.
   4. **Nomes divergentes** entre Planilha, Drive e Calendar: acento ou partícula (informativo, mesma pessoa); sufixo, grafia ou nome incompleto (pode ser outra pessoa, sem vínculo de gravação).
   5. **Data, valor ou pagamento divergente** em evento já casado.
 - **Período lido:** cobre as parcelas em aberto da planilha (mínimo de 60 dias para trás e 180 para a frente; máximo de 730 e 1.095).
@@ -116,4 +116,10 @@ O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspac
   2. Apps Script: o servidor envia o ID em cada pedido. Exige colar `docs/apps-script/Code.gs` e publicar nova versão **na mesma implantação** (a URL não muda). A propriedade do script `GOOGLE_CALENDAR_ID` serve de reserva e substitui a antiga `CALENDAR_ID`;
   3. conexão manual no navegador.
 - **Fallback só de diagnóstico:** sem o ID, a agenda principal da conta ainda é lida, mas a leitura sai como `nao_confirmada` / `agenda_padrao`. Os eventos aparecem na auditoria, nenhuma parcela conta como conferida e nenhuma cliente é marcada. Versão antiga do Apps Script recebe o mesmo tratamento. Com o ID definido e inacessível, o sistema informa a falha e **não** recorre à agenda principal.
+- **Conta de serviço sem acesso à agenda:** não derruba a sincronização. Planilha e Drive seguem pela leitura nativa e só a agenda é pedida ao Apps Script (`src/utils/agendaAppsScript.ts`). Se ele também falhar, a auditoria mostra "agenda NÃO conferida" com os dois motivos.
+
+  | Apps Script publicado | Resultado da reserva |
+  |---|---|
+  | 2.3 com `GOOGLE_CALENDAR_ID` | conferida: a agenda certa foi lida |
+  | 2.2 | só diagnóstico: responde "lida" sem dizer qual agenda leu e ignora o ID enviado |
 - **Conferência:** `GET /api/workspace/status` traz `calendarRead` (situação, origem, período e motivo). Os registros do servidor levam só contagens, sem nome de cliente nem título de evento.
