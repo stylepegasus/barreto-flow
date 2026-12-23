@@ -84,6 +84,8 @@ export async function verifyFirebaseIdTokenAndAllowlist(
     nowSeconds?: number;
     certsProvider?: () => Promise<Record<string, string>>;
     allowedEmailsEnv?: string;
+    /** O chamador confere a lista (cadastro do painel). */
+    skipAllowlist?: boolean;
   }
 ): Promise<VerifiedTokenResult> {
   if (!bearerHeader || !bearerHeader.startsWith('Bearer ')) {
@@ -194,7 +196,7 @@ export async function verifyFirebaseIdTokenAndAllowlist(
     };
   }
 
-  if (!isAuthorizedEmail(email, options.allowedEmailsEnv)) {
+  if (!options.skipAllowlist && !isAuthorizedEmail(email, options.allowedEmailsEnv)) {
     return {
       ok: false,
       status: 403,

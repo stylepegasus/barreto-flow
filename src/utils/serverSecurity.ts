@@ -120,8 +120,9 @@ export class InMemoryRateLimiter {
 export function extractClientIp(headers: Record<string, unknown>, remoteAddress?: string): string {
   const forwarded = headers['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.trim()) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first.slice(0, 64);
+    // O Cloud Run acrescenta o IP real no fim; o que vem antes é texto do cliente.
+    const last = forwarded.split(',').at(-1)?.trim();
+    if (last) return last.slice(0, 64);
   }
   return String(remoteAddress || 'unknown').trim().slice(0, 64) || 'unknown';
 }
@@ -202,5 +203,7 @@ export function isRequestBlockedByServerReadOnly(
   if (upper === 'POST' && READ_ONLY_ALLOWED_API_POST_PATHS.has(path)) {
     return false;
   }
+  // O painel de tarefas tem banco próprio e não grava na planilha.
+  if (path.startsWith('/api/flow/') || path === '/api/jobs/diario') return false;
   return path.startsWith('/api/');
 }

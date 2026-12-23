@@ -5,7 +5,6 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import type { Content, Part } from '@google/genai';
-import { verifyFirebaseIdTokenAndAllowlist } from './src/utils/serverAuth.ts';
 import {
   InMemoryRateLimiter,
   buildSecurityHeaders,
@@ -44,8 +43,12 @@ import {
   getCloudRunServiceAccountEmail,
   resolveGoogleCloudNativeConfig,
 } from './src/utils/googleCloudWorkspace.ts';
-import { getTodayISO } from './src/utils/honorariosLogic.ts';
+import { computeInstallmentStatus, getTodayISO } from './src/utils/honorariosLogic.ts';
 import { normalizeText } from './src/utils/sheetArchitecture.ts';
+import { permissoesDe, pode, type Permissao, type Usuario } from './src/flow/dominio.ts';
+import { criarVerificadorDeAcesso } from './src/server/acesso.ts';
+import { chamadaDoAgendador, criarPainel } from './src/server/painel.ts';
+import { criarRotas } from './src/server/rotas.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -722,9 +725,12 @@ function loadFirebaseProjectId(): string {
 const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
 const rateLimiter = new InMemoryRateLimiter(5_000);
 
-const RATE_LIMIT_API_IP_MAX = 120;
+// O escritório inteiro sai pelo mesmo IP: o limite por IP só segura abuso, e o
+// limite de uso normal é por pessoa.
+const RATE_LIMIT_API_IP_MAX = 1_500;
 const RATE_LIMIT_API_IP_WINDOW_MS = 60_000;
-const RATE_LIMIT_AUTH_FAIL_MAX = 15;
+const RATE_LIMIT_API_USER_MAX = 240;
+const RATE_LIMIT_AUTH_FAIL_MAX = 200;
 const RATE_LIMIT_AUTH_FAIL_WINDOW_MS = 5 * 60_000;
 const RATE_LIMIT_CHAT_MAX = 20;
 const RATE_LIMIT_CHAT_WINDOW_MS = 5 * 60_000;
@@ -762,42 +768,19 @@ function enforceScopedRateLimit(
   windowMs: number,
   message: string
 ): boolean {
-  const ip = getRequestClientIp(req);
-  const ipCheck = rateLimiter.consume(
-    `${scope}:ip:${ip}`,
+  // Por pessoa quando há login; por IP só sem ele.
+  const email = String(res.locals.authorizedEmail || '');
+  const check = rateLimiter.consume(
+    email ? `${scope}:user:${email}` : `${scope}:ip:${getRequestClientIp(req)}`,
     maxRequests,
     windowMs
   );
-  if (!ipCheck.allowed) {
-    sendRateLimitExceeded(res, ipCheck.retryAfterSeconds, ipCheck.limit, message);
+  if (!check.allowed) {
+    sendRateLimitExceeded(res, check.retryAfterSeconds, check.limit, message);
     return false;
   }
-
-  const email =
-    typeof res.locals.authorizedEmail === 'string'
-      ? res.locals.authorizedEmail
-      : '';
-  if (email) {
-    const userCheck = rateLimiter.consume(
-      `${scope}:user:${email}`,
-      maxRequests,
-      windowMs
-    );
-    if (!userCheck.allowed) {
-      sendRateLimitExceeded(
-        res,
-        userCheck.retryAfterSeconds,
-        userCheck.limit,
-        message
-      );
-      return false;
-    }
-    res.setHeader('X-RateLimit-Limit', String(userCheck.limit));
-    res.setHeader('X-RateLimit-Remaining', String(userCheck.remaining));
-  } else {
-    res.setHeader('X-RateLimit-Limit', String(ipCheck.limit));
-    res.setHeader('X-RateLimit-Remaining', String(ipCheck.remaining));
-  }
+  res.setHeader('X-RateLimit-Limit', String(check.limit));
+  res.setHeader('X-RateLimit-Remaining', String(check.remaining));
 
   return true;
 }
@@ -824,23 +807,88 @@ async function requireAuthorizedUser(
     return;
   }
 
-  const result = await verifyFirebaseIdTokenAndAllowlist(
-    req.headers.authorization,
-    { projectId: FIREBASE_PROJECT_ID }
-  );
-  if (!result.ok) {
-    rateLimiter.consume(
-      authFailKey,
-      RATE_LIMIT_AUTH_FAIL_MAX,
-      RATE_LIMIT_AUTH_FAIL_WINDOW_MS
-    );
-    res.status(result.status).json({ error: result.error });
+  const acesso = await verificarAcesso(req.headers.authorization);
+  if (!acesso.ok) {
+    if (acesso.status !== 503) {
+      rateLimiter.consume(
+        authFailKey,
+        RATE_LIMIT_AUTH_FAIL_MAX,
+        RATE_LIMIT_AUTH_FAIL_WINDOW_MS
+      );
+    }
+    res.status(acesso.status).json({ authorized: false, error: acesso.error });
     return;
   }
 
-  rateLimiter.reset(authFailKey);
-  res.locals.authorizedEmail = result.email ?? '';
+  const uso = rateLimiter.consume(
+    `api:user:${acesso.usuario.email}`,
+    RATE_LIMIT_API_USER_MAX,
+    RATE_LIMIT_API_IP_WINDOW_MS
+  );
+  if (!uso.allowed) {
+    sendRateLimitExceeded(
+      res,
+      uso.retryAfterSeconds,
+      uso.limit,
+      'Muitas requisições seguidas. Aguarde alguns segundos.'
+    );
+    return;
+  }
+  res.locals.authorizedEmail = acesso.usuario.email;
+  res.locals.usuario = acesso.usuario;
   next();
+}
+
+const requirePermission =
+  (permissao: Permissao): express.RequestHandler =>
+  (_req, res, next) => {
+    if (pode(res.locals.usuario as Usuario, permissao)) next();
+    else res.status(403).json({ error: 'Você não tem permissão para ver honorários.' });
+  };
+
+/** Clientes com parcela vencida, para as tarefas de cobrança. */
+async function listarAtrasados() {
+  const { data } = await getOrFetchServerWorkspaceSnapshot();
+  const hoje = getTodayISO();
+  return data.clients
+    .filter((c) => !c.isCanceled)
+    .flatMap((c) => {
+      const v = c.installments
+        .filter((i) => computeInstallmentStatus(i, hoje) === 'Atrasada')
+        .map((i) => i.dueDate)
+        .sort();
+      if (!v.length) return [];
+      const desde = v[0].split('-').reverse().join('/');
+      const resumo = `${v.length} parcela${v.length > 1 ? 's' : ''} vencida${v.length > 1 ? 's' : ''}, desde ${desde}. Valores na tela Honorários.`;
+      return [{ clienteId: c.id, cliente: c.fullName, resumo }];
+    });
+}
+
+const painel = await criarPainel({
+  projectId: FIREBASE_PROJECT_ID,
+  atrasados: listarAtrasados,
+  log: (nivel, msg, extra) => logCloudEvent(nivel, 'Painel', msg, extra),
+});
+const verificarPeloCadastro = criarVerificadorDeAcesso({
+  projectId: FIREBASE_PROJECT_ID,
+  fluxo: painel?.fluxo ?? null,
+  demo: painel?.demo ?? false,
+});
+
+async function verificarAcesso(bearer: string | undefined) {
+  try {
+    await painel?.preparar();
+  } catch (err: unknown) {
+    logCloudEvent('ERROR', 'Painel', 'O banco do painel não respondeu.', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return {
+      ok: false as const,
+      status: 503 as const,
+      error: 'O banco de dados do painel não respondeu. Tente de novo em instantes.',
+    };
+  }
+  return verificarPeloCadastro(bearer);
 }
 
 function isTransientUnavailableError(err: unknown): boolean {
@@ -1094,52 +1142,92 @@ async function startServer() {
     next();
   });
 
-  app.get('/api/auth/session', async (req, res) => {
+  app.get('/api/auth/session', requireAuthorizedUser, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const ip = getRequestClientIp(req);
-    const authFailKey = `authfail:ip:${ip}`;
-    const failStatus = rateLimiter.peek(
-      authFailKey,
-      RATE_LIMIT_AUTH_FAIL_MAX,
-      RATE_LIMIT_AUTH_FAIL_WINDOW_MS
-    );
-    if (!failStatus.allowed) {
-      sendRateLimitExceeded(
-        res,
-        failStatus.retryAfterSeconds,
-        failStatus.limit,
-        'Muitas tentativas de autenticação recusadas. Aguarde alguns minutos e tente novamente.'
-      );
-      return;
-    }
-
-    const result = await verifyFirebaseIdTokenAndAllowlist(
-      req.headers.authorization,
-      { projectId: FIREBASE_PROJECT_ID }
-    );
-    if (!result.ok) {
-      rateLimiter.consume(
-        authFailKey,
-        RATE_LIMIT_AUTH_FAIL_MAX,
-        RATE_LIMIT_AUTH_FAIL_WINDOW_MS
-      );
-      res.status(result.status).json({
-        authorized: false,
-        error: result.error,
-      });
-      return;
-    }
-    rateLimiter.reset(authFailKey);
+    const usuario = res.locals.usuario as Usuario;
     res.status(200).json({
       authorized: true,
-      email: result.email,
+      email: usuario.email,
+      usuario,
+      permissoes: permissoesDe(usuario.perfil),
+      painelLigado: painel !== null,
       readOnlyMode: isServerReadOnlyMode(),
     });
   });
 
+  // Painel de tarefas
+  const executarRotina = async (origem: string) => {
+    const r = await painel!.rotina.executar();
+    if (r) {
+      const partes = Object.fromEntries(
+        Object.entries(r.partes).map(([k, v]) => [k, v?.ok ? 'ok' : 'falhou'])
+      );
+      logCloudEvent(
+        Object.values(partes).includes('falhou') ? 'ERROR' : 'INFO',
+        'Rotina',
+        'Rotina diária executada.',
+        { origem, ...partes }
+      );
+    }
+    return r;
+  };
+
+  if (painel) {
+    const versaoApp = process.env.K_REVISION || process.env.APP_VERSION || 'local';
+    let ultimaChecagem = 0;
+    app.post('/api/jobs/diario', async (req, res) => {
+      if (!(await chamadaDoAgendador(req.headers.authorization))) {
+        res.status(403).json({ error: 'Acesso não autorizado.' });
+        return;
+      }
+      try {
+        await painel.preparar();
+        const r = await executarRotina('agendador');
+        const falhou = Object.values(r?.partes ?? {}).some((p) => !p?.ok);
+        res.status(falhou ? 500 : 200).json({ ok: !falhou });
+      } catch (err: unknown) {
+        logCloudEvent('ERROR', 'Rotina', 'A rotina diária não rodou.', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        res.status(500).json({ ok: false });
+      }
+    });
+    app.use(
+      '/api/flow',
+      requireAuthorizedUser,
+      (_req, _res, next) => {
+        next();
+        // Reserva do agendador: o primeiro acesso do dia dispara a rotina.
+        if (Date.now() - ultimaChecagem < 5 * 60_000) return;
+        ultimaChecagem = Date.now();
+        void painel.rotina
+          .pendente()
+          .then((sim) => (sim ? executarRotina('primeiro acesso') : null))
+          .catch((err: unknown) =>
+            logCloudEvent('ERROR', 'Rotina', 'A rotina diária não rodou.', {
+              error: err instanceof Error ? err.message : String(err),
+            })
+          );
+      },
+      criarRotas({
+        fluxo: painel.fluxo,
+        rotina: painel.rotina,
+        versaoApp,
+        log: (nivel, msg, extra) => logCloudEvent(nivel, 'Painel', msg, extra),
+        honorariosParaMigracao: async () =>
+          (await getOrFetchServerWorkspaceSnapshot()).data.clients.map((c) => ({
+            nome: c.fullName,
+            processo: c.processNumber,
+            telefone: c.phone,
+          })),
+      })
+    );
+  }
+
   app.post(
     '/api/assistant/chat',
     requireAuthorizedUser,
+    requirePermission('honorarios'),
     chatJsonParser,
     async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
@@ -1297,7 +1385,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/zapsign/signed', requireAuthorizedUser, async (req, res) => {
+  app.get('/api/zapsign/signed', requireAuthorizedUser, requirePermission('honorarios'), async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const token = process.env.ZAPSIGN_API_TOKEN?.trim();
     if (!token || token === 'MY_ZAPSIGN_API_TOKEN') {
@@ -1429,7 +1517,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/workspace/status', requireAuthorizedUser, async (_req, res) => {
+  app.get('/api/workspace/status', requireAuthorizedUser, requirePermission('honorarios'), async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const gcpCfg = resolveGoogleCloudNativeConfig();
     const appsCfg = resolveConfiguredAppsScriptConfig();
@@ -1485,7 +1573,7 @@ async function startServer() {
     });
   });
 
-  app.get('/api/workspace/sync', requireAuthorizedUser, async (req, res) => {
+  app.get('/api/workspace/sync', requireAuthorizedUser, requirePermission('honorarios'), async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const gcpCfg = resolveGoogleCloudNativeConfig();
     const cfg = resolveConfiguredAppsScriptConfig();
@@ -1542,6 +1630,7 @@ async function startServer() {
   app.get(
     '/api/workspace/drive-file',
     requireAuthorizedUser,
+    requirePermission('honorarios'),
     async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       if (
@@ -1779,6 +1868,7 @@ async function startServer() {
   app.post(
     '/api/workspace/cache/invalidate',
     requireAuthorizedUser,
+    requirePermission('honorarios'),
     (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       if (

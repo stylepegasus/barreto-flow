@@ -1,0 +1,84 @@
+/** Dados fictícios para `npm run demo`. Nunca é carregado em produção. */
+import { CONFIG_PADRAO, EQUIPE_INICIAL, somarDiasUteis, type Caso, type EtapaId } from '../flow/dominio.ts';
+import type { Fluxo } from './fluxo.ts';
+
+function cnj(seq: number): string {
+  const s = String(seq).padStart(7, '0');
+  const dv = String(98n - (BigInt(`${s}2026807000100`) % 97n)).padStart(2, '0');
+  return `${s}-${dv}.2026.8.07.0001`;
+}
+
+const ITENS = [
+  'contrato_assinado', 'procuracao', 'minuta_salva', 'titulo', 'debito',
+  'qualificacao', 'provisorios', 'calculo_rito', 'numerados', 'conferencia',
+];
+
+export async function popularDemo(fluxo: Fluxo): Promise<void> {
+  const pastas = fluxo.pastas;
+  if (pastas) await pastas.prepararEstrutura(CONFIG_PADRAO.pastas, true);
+  await fluxo.semearEquipe(Object.fromEntries(EQUIPE_INICIAL.map((u) => [u.id, `${u.id}@demo.local`])));
+  const equipe = new Map((await fluxo.usuarios()).map((u) => [u.id, u]));
+  const quem = (id: string) => equipe.get(id)!;
+  let n = 0;
+
+  const criar = async (cliente: string, ate: EtapaId, op: { urgente?: boolean; execucao?: boolean; diasAtras?: number } = {}) => {
+    n += 1;
+    let c: Caso = await fluxo.criarCaso(quem('luis'), {
+      chave: `demo-caso-${n}`,
+      cliente,
+      telefone: n % 4 ? `(61) 90000-00${String(n).padStart(2, '0')}` : '',
+      assunto: op.execucao ? 'Execução de alimentos' : n % 3 ? 'Alimentos' : 'Guarda e alimentos',
+      urgente: op.urgente,
+    });
+    while (c.etapa !== ate) {
+      c = (
+        await fluxo.concluir(c.id, quem(c.responsavelId!), {
+          versao: c.versao,
+          itens: ITENS,
+          tipo: op.execucao ? 'execucao' : 'acao_nova',
+          rito: op.urgente ? 'prisao' : 'penhora',
+          numeroProcesso: cnj(700_000 + n),
+        })
+      ).caso;
+    }
+    if (op.diasAtras) {
+      await fluxo.db.transacao(async (tx) => {
+        const atual = (await tx.ler<Caso>('casos', c.id))!;
+        const volta = (iso: string | null) => (iso ? somarDiasUteis(iso, -op.diasAtras!, CONFIG_PADRAO.feriados) : null);
+        tx.gravar('casos', { ...atual, entrouNaEtapaEm: volta(atual.entrouNaEtapaEm)!, prazoEm: volta(atual.prazoEm) });
+      });
+    }
+    return c;
+  };
+
+  await criar('Amanda Exemplo', 'contrato', { urgente: true });
+  await criar('Beatriz Exemplo', 'contrato', { diasAtras: 1 });
+  await criar('Camila Exemplo', 'minuta', { diasAtras: 5 });
+  await criar('Daniela Exemplo', 'minuta');
+  await criar('Eduarda Exemplo', 'minuta', { diasAtras: 2 });
+  await criar('Fernanda Exemplo', 'execucao', { execucao: true, diasAtras: 1 });
+  const devolvido = await criar('Gabriela Exemplo', 'correcao');
+  await criar('Helena Exemplo', 'correcao', { diasAtras: 2 });
+  await criar('Isabela Exemplo', 'protocolo');
+  await criar('Juliana Exemplo', 'protocolo', { urgente: true, execucao: true });
+  const a1 = await criar('Karina Exemplo', 'ativo');
+  const a2 = await criar('Larissa Exemplo', 'ativo');
+  await criar('Mariana Exemplo', 'ativo');
+  const falta = await criar('Natália Exemplo', 'minuta');
+
+  await fluxo.devolver(devolvido.id, quem('paulo_filho'), {
+    versao: devolvido.versao,
+    para: 'minuta',
+    motivo: 'Falta a qualificação completa do requerido.',
+  });
+  await fluxo.faltamDocumentos(falta.id, quem('carlos'), { versao: falta.versao, descricao: 'comprovante de residência' });
+
+  const hoje = fluxo.hoje();
+  const pub = (numero: string, teor: string, id: string) =>
+    fluxo.receberPublicacao({ numeroProcesso: numero, tribunal: 'TJDFT', orgao: 'Vara de Família (fictícia)', dataDisponibilizacao: hoje, teor, fonte: 'demo', idFonte: id });
+  const p1 = await pub(a1.numeroProcesso!, 'Emende a parte autora a petição inicial, no prazo legal, para juntar comprovante de residência atualizado. Texto fictício.', '1');
+  if (p1) await fluxo.sugerir(p1.id, { tipos: ['emenda'], trecho: 'Emende a parte autora a petição inicial', motivo: 'O juízo manda completar a inicial.' });
+  const p2 = await pub(a2.numeroProcesso!, 'Fixo os alimentos provisórios e designo audiência de conciliação. Texto fictício.', '2');
+  if (p2) await fluxo.sugerir(p2.id, { tipos: ['decisao', 'audiencia'], trecho: 'Fixo os alimentos provisórios e designo audiência', motivo: 'Fixa alimentos e marca audiência.' });
+  await pub(cnj(999_001), 'Intimem-se as partes para ciência. Texto fictício.', '3');
+}

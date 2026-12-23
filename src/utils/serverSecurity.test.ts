@@ -53,9 +53,9 @@ test('InMemoryRateLimiter enforces fixed window limits, retryAfter, reset, and w
   );
 });
 
-test('extractClientIp extracts first forwarded IP and falls back cleanly', () => {
+test('extractClientIp usa o IP acrescentado pelo Cloud Run e ignora o que o cliente inventou', () => {
   assert.equal(
-    extractClientIp({ 'x-forwarded-for': '203.0.113.10, 10.0.0.1' }, '127.0.0.1'),
+    extractClientIp({ 'x-forwarded-for': '1.1.1.1, 203.0.113.10' }, '127.0.0.1'),
     '203.0.113.10'
   );
   assert.equal(extractClientIp({}, '198.51.100.5'), '198.51.100.5');
@@ -84,6 +84,8 @@ test('server-enforced read-only mode defaults to true and blocks mutating API ro
   assert.equal(isServerReadOnlyMode('true'), true);
   assert.equal(isServerReadOnlyMode('false'), false);
 
+  assert.equal(isRequestBlockedByServerReadOnly('POST', '/api/flow/casos/1/concluir', true), false);
+  assert.equal(isRequestBlockedByServerReadOnly('POST', '/api/workspace/outra', true), true);
   // Read-only active: GET allowed, chat & cache-invalidate POST allowed, PUT/DELETE/other POST blocked
   assert.equal(isRequestBlockedByServerReadOnly('GET', '/api/workspace/sync', true), false);
   assert.equal(isRequestBlockedByServerReadOnly('POST', '/api/assistant/chat', true), false);
