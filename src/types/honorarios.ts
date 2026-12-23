@@ -314,6 +314,11 @@ export interface AppsScriptCalendarEventRow {
 /** Como terminou a leitura da agenda. Agenda não lida não é agenda vazia. */
 export interface AgendaLeitura {
   status: 'lida' | 'parcial' | 'falhou' | 'nao_configurada' | 'nao_confirmada';
+  /**
+   * `agenda_padrao` é a agenda principal da conta, lida sem GOOGLE_CALENDAR_ID.
+   * Serve só para diagnóstico e nunca acompanha o status `lida`.
+   */
+  origem?: 'agenda_configurada' | 'agenda_padrao';
   /** Período lido (AAAA-MM-DD, São Paulo). */
   de?: string;
   ate?: string;

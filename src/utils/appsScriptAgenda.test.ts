@@ -10,7 +10,8 @@ const CODIGO = readFileSync(
 const SEGREDO = 'segredo-ficticio-de-teste';
 
 /** Executa o Code.gs real com serviços do Google simulados. */
-function carregar(calendario: unknown) {
+function carregar(calendario: unknown, idNoScript: string | null = null) {
+  const abertas: string[] = [];
   const partes = (d: Date, timeZone: string) =>
     Object.fromEntries(
       new Intl.DateTimeFormat('en-CA', {
@@ -21,10 +22,19 @@ function carregar(calendario: unknown) {
   const ctx: Record<string, any> = {
     PropertiesService: {
       getScriptProperties: () => ({
-        getProperty: (k: string) => (k === 'APPS_SCRIPT_SHARED_SECRET' ? SEGREDO : null),
+        getProperty: (k: string) =>
+          k === 'APPS_SCRIPT_SHARED_SECRET'
+            ? SEGREDO
+            : k === 'GOOGLE_CALENDAR_ID'
+              ? idNoScript
+              : null,
       }),
     },
-    CalendarApp: { getDefaultCalendar: () => calendario },
+    CalendarApp: {
+      getDefaultCalendar: () => (abertas.push('padrão'), calendario),
+      getCalendarById: (id: string) => (abertas.push(id), calendario),
+    },
+    abertas,
     Session: { getScriptTimeZone: () => 'America/Sao_Paulo' },
     Utilities: {
       formatDate: (d: Date, tz: string, f: string) => {
@@ -57,7 +67,7 @@ const evento = (over: Record<string, unknown> = {}) => ({
 const pedir = (ctx: Record<string, any>, extra: Record<string, string> = {}) =>
   JSON.parse(
     JSON.stringify(
-      ctx.doGet({ parameter: { secret: SEGREDO, acao: 'lerAgenda', ...extra } })
+      ctx.doGet({ parameter: { secret: SEGREDO, acao: 'lerAgenda', calendarId: 'cobrancas@example.com', ...extra } })
     )
   );
 
@@ -72,7 +82,7 @@ test('Code.gs devolve eventos no fuso de São Paulo e o período lido', () => {
     }),
     { de: '2026-12-01', ate: '2027-03-01' }
   );
-  assert.deepEqual(r.agendaLeitura, { status: 'lida', de: '2026-12-01', ate: '2027-03-01' });
+  assert.deepEqual(r.agendaLeitura, { status: 'lida', origem: 'agenda_configurada', de: '2026-12-01', ate: '2027-03-01' });
   assert.equal(new Date(pedido[0]).toISOString(), '2026-12-01T03:00:00.000Z');
   assert.equal(r.eventosAgenda[0].inicio, '2027-01-10T22:00:00-03:00');
   assert.equal(r.eventosAgenda[1].inicio, '2027-01-10');
@@ -107,4 +117,28 @@ test('Code.gs estende o período até a última parcela em aberto', () => {
     { vencimento: dia(900), faltaReceber: 0 },
   ]);
   assert.ok(p.ate > dia(400) && p.ate < dia(900));
+});
+
+test('Code.gs usa a agenda informada; a padrão da conta é só diagnóstico', () => {
+  const cal = { getEvents: () => [evento()] };
+
+  const doServidor = carregar(cal, 'do-script@example.com');
+  assert.equal(pedir(doServidor).agendaLeitura.status, 'lida');
+  assert.deepEqual(doServidor.abertas, ['cobrancas@example.com']);
+
+  const doScript = carregar(cal, 'do-script@example.com');
+  assert.equal(pedir(doScript, { calendarId: '' }).agendaLeitura.status, 'lida');
+  assert.deepEqual(doScript.abertas, ['do-script@example.com']);
+
+  const padrao = carregar(cal);
+  const r = pedir(padrao, { calendarId: '' });
+  assert.deepEqual(padrao.abertas, ['padrão']);
+  assert.equal(r.agendaLeitura.status, 'nao_confirmada');
+  assert.equal(r.agendaLeitura.origem, 'agenda_padrao');
+  assert.equal(r.eventosAgenda.length, 1);
+
+  // Agenda informada e inacessível: falha, sem recorrer à padrão.
+  const semAcesso = carregar(null);
+  assert.equal(pedir(semAcesso).agendaLeitura.status, 'falhou');
+  assert.deepEqual(semAcesso.abertas, ['cobrancas@example.com']);
 });

@@ -13,8 +13,8 @@ import type {
   RowParseIssue,
 } from './appsScriptMapper.ts';
 import {
-  avisoLeituraAgenda,
-  listarAlertasAgenda,
+  agruparAuditoriaAgenda,
+  descreverNomeDivergente,
   normalizarEventoAgenda,
   type EventoAgenda,
 } from './agendaCobrancas.ts';
@@ -704,7 +704,8 @@ export function buildPortfolioContextSummary(
   }
   if (agenda) {
     const t = agenda.totais;
-    const aviso = avisoLeituraAgenda(agenda);
+    const grupos = agruparAuditoriaAgenda(agenda, todayISO);
+    const aviso = grupos.naoConferida;
     lines.push('');
     lines.push('CONCILIAÇÃO DA AGENDA (1º PLANILHA → 2º DRIVE → 3º CALENDAR):');
     if (aviso) {
@@ -721,28 +722,50 @@ export function buildPortfolioContextSummary(
     lines.push(
       `- Parcelas pendentes: ${t.parcelasPendentes} | Com evento: ${t.parcelasComEvento} | Sem evento: ${t.parcelasSemEvento} | Fora do período lido: ${t.parcelasForaDoPeriodo} | Não conferidas: ${t.parcelasNaoVerificadas}`
     );
-    const alertas = listarAlertasAgenda(agenda, todayISO);
-    for (const alerta of alertas.slice(0, 25)) {
+    if (agenda.diagnostico && t.eventosLidos > 0) {
       lines.push(
-        `- ALERTA AGENDA [${alerta.codigo}]: ${sanitizeContextText(alerta.mensagem, 260)}`
+        '- SOMENTE DIAGNÓSTICO: os eventos lidos não são da agenda de cobranças confirmada. Não use para dizer que uma parcela tem ou não tem evento.'
       );
     }
-    if (alertas.length > 25) {
-      lines.push(
-        `... e mais ${alertas.length - 25} alerta(s) de agenda na auditoria do Dashboard.`
-      );
-    }
-    const semEvento = agenda.parcelasPendentes
-      .filter((p) => p.situacao === 'sem_evento')
-      .sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-    for (const p of semEvento.slice(0, 20)) {
-      lines.push(
-        `- PARCELA SEM EVENTO: ${sanitizeContextText(p.clienteNome, 70)} | Parcela ${p.numero}/${p.total} | Venc: ${formatDateBR(p.vencimento)}`
-      );
-    }
-    if (semEvento.length > 20) {
-      lines.push(`... e mais ${semEvento.length - 20} parcela(s) sem evento.`);
-    }
+    const listar = (titulo: string, itens: string[], limite: number) => {
+      if (itens.length === 0) return;
+      lines.push(`${titulo} (${itens.length}):`);
+      for (const item of itens.slice(0, limite)) lines.push(`- ${item}`);
+      if (itens.length > limite) {
+        lines.push(
+          `... e mais ${itens.length - limite} na auditoria do Dashboard.`
+        );
+      }
+    };
+    listar(
+      'PARCELAS PENDENTES SEM EVENTO',
+      grupos.parcelasSemEvento.map(
+        (p) =>
+          `${sanitizeContextText(p.clienteNome, 70)} | Parcela ${p.numero}/${p.total} | Venc: ${formatDateBR(p.vencimento)}`
+      ),
+      20
+    );
+    listar(
+      'EVENTOS SEM CASAMENTO',
+      grupos.eventosSemCasamento.map(
+        (a) => `[${a.codigo}] ${sanitizeContextText(a.mensagem, 260)}`
+      ),
+      15
+    );
+    listar(
+      'NOMES DIVERGENTES ENTRE PLANILHA, DRIVE E CALENDAR',
+      grupos.nomesDivergentes.map((n) =>
+        sanitizeContextText(descreverNomeDivergente(n), 260)
+      ),
+      15
+    );
+    listar(
+      'EVENTOS COM DATA, VALOR OU PAGAMENTO DIVERGENTE',
+      grupos.dadosDivergentes.map(
+        (a) => `[${a.codigo}] ${sanitizeContextText(a.mensagem, 260)}`
+      ),
+      15
+    );
   }
 
   if (extras?.goalsByMonth || extras?.simulatorInputs || extras?.simulatorOutputs) {

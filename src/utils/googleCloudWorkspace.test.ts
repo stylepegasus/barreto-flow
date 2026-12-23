@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { lerAgendaGoogle } from './agendaCalendarApi.ts';
 import {
   fetchDriveFileFromGoogleCloudAPI,
   fetchWorkspaceFromGoogleCloudAPIs,
@@ -278,4 +279,30 @@ test('leitura nativa segue Planilha → Drive → Calendar, pagina a agenda e nu
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('GOOGLE_CALENDAR_ID ausente, "primary" ou só livre/ocupado nunca vale como agenda lida', async () => {
+  assert.equal(resolveGoogleCloudNativeConfig({ GOOGLE_CALENDAR_ID: ' primary ' }).calendarId, '');
+  assert.equal(
+    resolveGoogleCloudNativeConfig({ GOOGLE_CALENDAR_ID: ' cobrancas@example.com ' }).calendarId,
+    'cobrancas@example.com'
+  );
+  const ler = (origem: 'agenda_configurada' | 'agenda_padrao', corpo: unknown) =>
+    lerAgendaGoogle({
+      buscar: async () => Response.json(corpo),
+      accessToken: 't',
+      calendarId: 'x',
+      origem,
+      periodo: { de: '2026-12-01', ate: '2027-03-01' },
+    });
+  const ocupado = await ler('agenda_configurada', {
+    accessRole: 'freeBusyReader',
+    items: [{ id: 'a', start: { date: '2027-01-10' } }],
+  });
+  assert.equal(ocupado.leitura.status, 'falhou');
+  assert.match(ocupado.leitura.motivo ?? '', /livre\/ocupado/);
+  const padrao = await ler('agenda_padrao', { items: [{ id: 'a', summary: 'x' }] });
+  assert.equal(padrao.leitura.status, 'nao_confirmada');
+  assert.equal(padrao.eventos.length, 1);
+  assert.equal((await ler('agenda_configurada', { items: [] })).leitura.status, 'lida');
 });

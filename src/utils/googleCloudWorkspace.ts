@@ -73,7 +73,10 @@ export function resolveGoogleCloudNativeConfig(
 ): GoogleCloudNativeConfig {
   const spreadsheetId = String(env.GOOGLE_SPREADSHEET_ID ?? '').trim();
   const driveRootFolderId = String(env.GOOGLE_DRIVE_ROOT_FOLDER_ID ?? '').trim();
-  const calendarId = String(env.GOOGLE_CALENDAR_ID ?? '').trim();
+  // "primary" seria a agenda (vazia) da própria conta de serviço: não vale.
+  const calendarIdBruto = String(env.GOOGLE_CALENDAR_ID ?? '').trim();
+  const calendarId =
+    calendarIdBruto.toLowerCase() === 'primary' ? '' : calendarIdBruto;
   const disabledFlag =
     String(env.GOOGLE_CLOUD_DIRECT_SYNC ?? 'true')
       .trim()
@@ -458,13 +461,15 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
           fetchWithTimeout(url, init, GOOGLE_API_TIMEOUT_MS),
         accessToken: token,
         calendarId: options.calendarId,
+        origem: 'agenda_configurada',
         periodo: periodoAgenda,
       })
     : {
         eventos: [],
         leitura: {
           status: 'nao_configurada',
-          motivo: 'GOOGLE_CALENDAR_ID não está definido no servidor.',
+          motivo:
+            'GOOGLE_CALENDAR_ID não está definido no servidor com o ID da agenda de cobranças.',
         },
       };
 

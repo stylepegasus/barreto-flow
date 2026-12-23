@@ -102,6 +102,7 @@ test('mapAppsScriptPayload maps clientes, parcelas, driveEtapas, and eventosAgen
         ],
       },
     ],
+    agendaLeitura: { status: 'lida', origem: 'agenda_configurada' },
     eventosAgenda: [
       {
         id: 'evt-1120',
@@ -428,6 +429,7 @@ test('runPortfolioHealthCheck triangulates Sheets SSOT against Drive folder vali
           urlPasta: 'https://drive.google.com/drive/folders/mariana-ok-123',
         },
       ],
+      agendaLeitura: { status: 'lida', origem: 'agenda_configurada' },
       eventosAgenda: [
         {
           id: 'cal-h1',

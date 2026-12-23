@@ -6,6 +6,9 @@ import type {
 
 const MAX_PAGINAS = 20;
 
+export const MOTIVO_AGENDA_PADRAO =
+  'GOOGLE_CALENDAR_ID não está definido: os eventos são da agenda principal da conta e servem só para diagnóstico.';
+
 interface EventoCalendarApi {
   id?: string;
   status?: string;
@@ -23,9 +26,11 @@ export async function lerAgendaGoogle(opcoes: {
   buscar: (url: string, init: RequestInit) => Promise<Response>;
   accessToken: string;
   calendarId: string;
+  origem: NonNullable<AgendaLeitura['origem']>;
   periodo: { de: string; ate: string };
 }): Promise<{ eventos: AppsScriptCalendarEventRow[]; leitura: AgendaLeitura }> {
   const { de, ate } = opcoes.periodo;
+  const { origem } = opcoes;
   const eventos: AppsScriptCalendarEventRow[] = [];
   let pageToken: string | undefined;
   let paginas = 0;
@@ -54,7 +59,21 @@ export async function lerAgendaGoogle(opcoes: {
       const json = (await res.json()) as {
         items?: EventoCalendarApi[];
         nextPageToken?: string;
+        accessRole?: string;
       };
+      if (json.accessRole === 'freeBusyReader') {
+        return {
+          eventos: [],
+          leitura: {
+            status: 'falhou',
+            origem,
+            de,
+            ate,
+            motivo:
+              'A agenda foi compartilhada só como livre/ocupado, sem os títulos. Compartilhe com "Ver todos os detalhes do evento".',
+          },
+        };
+      }
       for (const ev of json.items ?? []) {
         // Evento excluído na agenda não é compromisso.
         if (ev.status === 'cancelled') continue;
@@ -79,6 +98,7 @@ export async function lerAgendaGoogle(opcoes: {
       eventos,
       leitura: {
         status: eventos.length > 0 ? 'parcial' : 'falhou',
+        origem,
         de,
         ate,
         motivo: `Motivo: ${codigo}.`,
@@ -86,10 +106,23 @@ export async function lerAgendaGoogle(opcoes: {
     };
   }
 
+  if (pageToken) {
+    return {
+      eventos,
+      leitura: {
+        status: 'parcial',
+        origem,
+        de,
+        ate,
+        motivo: 'Há mais eventos que o limite de leitura.',
+      },
+    };
+  }
   return {
     eventos,
-    leitura: pageToken
-      ? { status: 'parcial', de, ate, motivo: 'Há mais eventos que o limite de leitura.' }
-      : { status: 'lida', de, ate },
+    leitura:
+      origem === 'agenda_padrao'
+        ? { status: 'nao_confirmada', origem, de, ate, motivo: MOTIVO_AGENDA_PADRAO }
+        : { status: 'lida', origem, de, ate },
   };
 }

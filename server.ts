@@ -466,7 +466,8 @@ function storeServerWorkspaceCache(
 async function complementarAgendaPeloAppsScript(
   payload: AppsScriptPayload,
   periodo: { de: string; ate: string },
-  apps: { url: string; secret: string }
+  apps: { url: string; secret: string },
+  calendarId: string
 ): Promise<AppsScriptPayload> {
   if (Date.now() < agendaComplementarCooldownUntil) return payload;
   const controller = new AbortController();
@@ -476,6 +477,7 @@ async function complementarAgendaPeloAppsScript(
       buildAppsScriptRequestUrl(apps.url, apps.secret, {
         acao: 'lerAgenda',
         ...periodo,
+        ...(calendarId ? { calendarId } : {}),
       }),
       { method: 'GET', redirect: 'follow', signal: controller.signal }
     );
@@ -488,6 +490,9 @@ async function complementarAgendaPeloAppsScript(
     if (agendaLeitura.status !== 'lida' && json.eventosAgenda.length === 0) {
       throw new Error('AGENDA_NAO_CONFIRMADA');
     }
+    // Com a agenda definida no servidor, evento de outra agenda só confundiria:
+    // fica valendo a falha original, com o motivo dela.
+    if (calendarId && agendaLeitura.status === 'nao_confirmada') return payload;
     return { ...payload, eventosAgenda: json.eventosAgenda, agendaLeitura };
   } catch (err: unknown) {
     agendaComplementarCooldownUntil = Date.now() + AGENDA_COOLDOWN_MS;
@@ -509,7 +514,8 @@ async function complementarAgendaPeloAppsScript(
 
 async function fetchAppsScriptWithRetry(
   baseUrl: string,
-  secret: string
+  secret: string,
+  calendarId: string
 ): Promise<unknown> {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= 2; attempt++) {
@@ -519,7 +525,11 @@ async function fetchAppsScriptWithRetry(
       WORKSPACE_FETCH_TIMEOUT_MS
     );
     try {
-      const requestUrl = buildAppsScriptRequestUrl(baseUrl, secret);
+      const requestUrl = buildAppsScriptRequestUrl(
+        baseUrl,
+        secret,
+        calendarId ? { calendarId } : undefined
+      );
       const upstream = await fetch(requestUrl, {
         method: 'GET',
         redirect: 'follow',
@@ -602,7 +612,8 @@ async function fetchAndMapWorkspaceFromServer(): Promise<{
             ? await complementarAgendaPeloAppsScript(
                 nativeRes.payload,
                 nativeRes.periodoAgenda,
-                appsCfg
+                appsCfg,
+                gcpCfg.calendarId
               )
             : nativeRes.payload;
         const mapped = mapAppsScriptPayload(payload, getTodayISO());
@@ -648,7 +659,11 @@ async function fetchAndMapWorkspaceFromServer(): Promise<{
     }
 
     try {
-      const json = await fetchAppsScriptWithRetry(appsCfg.url, appsCfg.secret);
+      const json = await fetchAppsScriptWithRetry(
+        appsCfg.url,
+        appsCfg.secret,
+        gcpCfg.calendarId
+      );
       const mapped = mapAppsScriptPayload(json, getTodayISO());
       storeServerWorkspaceCache(SERVER_WORKSPACE_KEY, mapped, 'apps_script_v2');
       logCloudEvent('INFO', 'WorkspaceSync', 'Sincronização via Apps Script v2.1 concluída.', {
@@ -1634,6 +1649,8 @@ async function startServer() {
           spreadsheetIdConfigured: Boolean(gcpCfg.spreadsheetId),
           driveRootFolderConfigured: Boolean(gcpCfg.driveRootFolderId),
           calendarConfigured: Boolean(gcpCfg.calendarId),
+          // Rota restrita a honorários: a conexão manual lê a mesma agenda.
+          calendarId: gcpCfg.calendarId || null,
           serviceAccountEmail,
           lastFallbackReason: lastNativeFallbackReason,
         },

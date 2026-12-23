@@ -31,7 +31,7 @@ import type {
   PortfolioHealthReport,
   RowParseIssue,
 } from '../utils/appsScriptMapper';
-import { avisoLeituraAgenda } from '../utils/agendaCobrancas';
+import { agruparAuditoriaAgenda } from '../utils/agendaCobrancas';
 import { AgendaAuditPanel } from './AgendaAuditPanel';
 import {
   calculateDashboardKPIs,
@@ -167,14 +167,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     healthReport?.missingCalendarEventsCount ?? 0;
   const clientsWithWarningsCount = healthReport?.clientsWithWarningsCount ?? 0;
   const calendarAudit = healthReport?.calendarAudit;
-  const calendarNotRead = Boolean(avisoLeituraAgenda(calendarAudit));
-  const calendarAlertsCount = calendarAudit?.totais.alertas ?? 0;
+  const agenda = useMemo(
+    () => agruparAuditoriaAgenda(calendarAudit, todayISO),
+    [calendarAudit, todayISO]
+  );
+  const calendarNotRead = Boolean(agenda.naoConferida);
+  // Agenda só de diagnóstico não entra na contagem de problemas.
+  const contaAgenda = (n: number) => (calendarAudit?.diagnostico ? 0 : n);
+  const unmatchedEventsCount = contaAgenda(agenda.eventosSemCasamento.length);
+  const divergentDataCount = contaAgenda(agenda.dadosDivergentes.length);
+  const divergentNamesCount = agenda.nomesDivergentes.filter(
+    (n) => n.fonte === 'drive' || !calendarAudit?.diagnostico
+  ).length;
   const driveUnavailable = healthReport?.driveUnavailable;
   const hasIntegrityAlerts =
     effectiveParseIssues.length > 0 ||
     clientsWithWarningsCount > 0 ||
     calendarNotRead ||
-    calendarAlertsCount > 0 ||
+    unmatchedEventsCount + divergentDataCount + divergentNamesCount > 0 ||
     Boolean(driveUnavailable);
 
   const auditItems: ZapSignCrossReferenceItem[] = useMemo(() => {
@@ -483,6 +493,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   Auditoria de integridade (Planilha SSOT):
                 </strong>{' '}
                 {[
+                  calendarNotRead ? 'agenda NÃO conferida' : null,
                   effectiveParseIssues.length > 0
                     ? `${effectiveParseIssues.length} ${
                         effectiveParseIssues.length === 1
@@ -504,14 +515,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           : 'parcelas pendentes sem evento no Calendar'
                       }`
                     : null,
-                  calendarAlertsCount > 0
-                    ? `${calendarAlertsCount} ${
-                        calendarAlertsCount === 1
-                          ? 'alerta em evento do Calendar'
-                          : 'alertas em eventos do Calendar'
+                  unmatchedEventsCount > 0
+                    ? `${unmatchedEventsCount} ${
+                        unmatchedEventsCount === 1
+                          ? 'evento sem casamento'
+                          : 'eventos sem casamento'
                       }`
                     : null,
-                  calendarNotRead ? 'agenda NÃO conferida' : null,
+                  divergentNamesCount > 0
+                    ? `${divergentNamesCount} ${
+                        divergentNamesCount === 1
+                          ? 'nome divergente'
+                          : 'nomes divergentes'
+                      }`
+                    : null,
+                  divergentDataCount > 0
+                    ? `${divergentDataCount} ${
+                        divergentDataCount === 1
+                          ? 'evento com data, valor ou pagamento divergente'
+                          : 'eventos com data, valor ou pagamento divergente'
+                      }`
+                    : null,
                   driveUnavailable ? 'Drive NÃO lido' : null,
                 ]
                   .filter(Boolean)

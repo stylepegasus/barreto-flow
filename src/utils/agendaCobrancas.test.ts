@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  agruparAuditoriaAgenda,
   avisoLeituraAgenda,
   calcularPeriodoAgenda,
+  classificarDivergenciaNome,
   conciliarAgenda,
   listarAlertasAgenda,
   normalizarEventoAgenda,
@@ -19,7 +21,7 @@ import type {
 } from '../types/honorarios.ts';
 
 const HOJE = '2026-12-23';
-const LIDA: AgendaLeitura = { status: 'lida', de: '2026-10-01', ate: '2027-06-30' };
+const LIDA: AgendaLeitura = { status: 'lida', origem: 'agenda_configurada', de: '2026-10-01', ate: '2027-06-30' };
 
 // Todos os nomes, valores e números abaixo são fictícios.
 function cliente(
@@ -384,7 +386,24 @@ test('versão antiga do Apps Script: vazio não confirma leitura; período infer
       versaoContrato: '2.1-ssot-hardened',
       geradoEm: '2026-12-23T15:00:00.000Z',
     }),
-    { status: 'lida', de: '2026-10-24', ate: '2027-06-21' }
+    {
+      status: 'nao_confirmada',
+      motivo:
+        'Os eventos vieram de uma versão do Apps Script que não informa qual agenda leu.',
+      de: '2026-10-24',
+      ate: '2027-06-21',
+    }
+  );
+  assert.equal(
+    resolverLeituraAgenda({
+      agendaLeitura: { status: 'lida', origem: 'agenda_padrao' },
+    }).status,
+    'nao_confirmada'
+  );
+  // Code.gs 2.2: dizia "lida" sem informar qual agenda leu.
+  assert.equal(
+    resolverLeituraAgenda({ agendaLeitura: { status: 'lida' } }).status,
+    'nao_confirmada'
   );
 });
 
@@ -439,8 +458,8 @@ test('mapeador e Dona recebem a conciliação, sem CPF e com aviso de agenda nã
     healthReport: lido.healthReport,
   });
   assert.match(contexto, /1º PLANILHA → 2º DRIVE → 3º CALENDAR/);
-  assert.match(contexto, /ALERTA AGENDA \[NAO_CONSTA\].*Helena Quintela/);
-  assert.match(contexto, /PARCELA SEM EVENTO: Mariana Prado \| Parcela 2\/2 \| Venc: 10\/02\/2027/);
+  assert.match(contexto, /EVENTOS SEM CASAMENTO \(1\):\n- \[NAO_CONSTA\].*Helena Quintela/);
+  assert.match(contexto, /PARCELAS PENDENTES SEM EVENTO \(1\):\n- Mariana Prado \| Parcela 2\/2 \| Venc: 10\/02\/2027/);
   assert.match(contexto, /Início: 10\/01\/2027 13:30/);
   assert.ok(!contexto.includes('000.000.001-91'));
 
@@ -476,5 +495,116 @@ test('alertas graves e futuros vêm antes dos passados e informativos', () => {
   assert.deepEqual(
     listarAlertasAgenda(a, HOJE).map((x) => x.evento.id),
     ['futuro', 'passado', 'info']
+  );
+});
+
+test('classifica a divergência de nome: acento, sufixo, grafia, incompleto, diferente', () => {
+  const c = classificarDivergenciaNome;
+  assert.equal(c('João da Silva', 'JOÃO DA SILVA'), undefined);
+  assert.equal(c('João da Silva', 'Joao da Silva'), 'acento');
+  assert.equal(c('João da Silva', 'João Silva'), 'acento');
+  assert.equal(c('João Silva Júnior', 'João Silva Jr.'), 'acento');
+  assert.equal(c('João Silva', 'João Silva Filho'), 'sufixo');
+  assert.equal(c('João Silva Filho', 'João Silva Neto'), 'sufixo');
+  assert.equal(c('Mariana Prado', 'Mariana Prado Teixeira'), 'sufixo');
+  assert.equal(c('Mariana Prado', 'Marianna Prado'), 'grafia');
+  assert.equal(c('Mariana Souza Prado', 'Mariana Prado'), 'incompleto');
+  assert.equal(c('Mariana Prado', 'Helena Quintela'), 'diferente');
+});
+
+test('nomes divergentes entre Planilha, Drive e Calendar saem num grupo próprio', () => {
+  const pasta = (id: string, nomePasta: string) => ({
+    etapa: '01- Etapa Luis',
+    nomePasta,
+    urlPasta: `https://drive.google.com/drive/folders/${id}`,
+  });
+  const a = auditar(
+    [
+      cliente('C1', 'Inês Prado', [{ dueDate: '2027-01-10' }, { dueDate: '2027-02-10' }]),
+      cliente('C2', 'João Quintela', [{ dueDate: '2027-01-11' }]),
+      cliente('C3', 'Olga Teixeira', [{ dueDate: '2027-01-12' }]),
+    ],
+    [
+      ev('a1', 'Cobrança Ines Prado', '2027-01-10'),
+      ev('a2', 'Cobrança Ines Prado', '2027-02-10'),
+      ev('b', 'Cobrança João Quintela Filho', '2027-01-11'),
+      ev('c', 'Cobrança Olga Teixeira', '2027-01-12'),
+      ev('d', 'Cobrança Beatriz Nogueira', '2027-01-13'),
+    ],
+    {
+      driveEtapas: [
+        pasta('C1', 'BA-001 - Ines Prado - Divórcio'),
+        pasta('C2', 'João Quintela Neto'),
+        pasta('C3', 'Olga Teixeira (Guarda)'),
+        pasta('X', 'Beatriz Nogueira Lima'),
+      ],
+    }
+  );
+  assert.deepEqual(
+    a.nomesDivergentes
+      .map((n) => `${n.fonteBase}:${n.nomeBase}|${n.fonte}:${n.nome}|${n.tipo}|${n.severidade}|${n.eventos}`)
+      .sort(),
+    [
+      'drive:Beatriz Nogueira Lima|calendar:Beatriz Nogueira|sufixo|warning|1',
+      'planilha:Inês Prado|calendar:Ines Prado|acento|info|2',
+      'planilha:Inês Prado|drive:Ines Prado|acento|info|0',
+      'planilha:João Quintela|calendar:João Quintela Filho|sufixo|warning|1',
+      'planilha:João Quintela|drive:João Quintela Neto|sufixo|warning|0',
+    ]
+  );
+  // Só acento: mesma pessoa. Sufixo: pode ser outra, sem vínculo de gravação.
+  assert.equal(situacao(a, 'a1'), 'conciliado');
+  assert.equal(a.vinculosSeguros['C1|C1-1'], 'a1');
+  assert.equal(situacao(a, 'b'), 'conciliado_com_divergencia');
+  assert.equal(a.vinculosSeguros['C2|C2-1'], undefined);
+});
+
+test('a auditoria não mistura os grupos', () => {
+  const a = auditar(
+    [
+      cliente('C1', 'Mariana Souza Prado', [{ dueDate: '2027-01-10' }]),
+      cliente('C2', 'Olga Teixeira', [{ dueDate: '2027-01-12' }]),
+      cliente('C3', 'Rita Nogueira', [{ dueDate: '2027-01-15' }]),
+    ],
+    [
+      ev('nome', 'Cobrança Mariana Prado', '2027-01-10'),
+      ev('valor', 'Cobrança Olga Teixeira', '2027-01-12', 'R$ 900,00'),
+      ev('solto', 'Cobrança Helena Quintela', '2027-01-13'),
+    ]
+  );
+  const g = agruparAuditoriaAgenda(a, HOJE);
+  assert.equal(g.naoConferida, undefined);
+  assert.deepEqual(g.parcelasSemEvento.map((p) => p.clienteNome), ['Rita Nogueira']);
+  assert.deepEqual(g.eventosSemCasamento.map((x) => x.evento.id), ['solto']);
+  assert.deepEqual(g.nomesDivergentes.map((n) => n.nome), ['Mariana Prado']);
+  assert.deepEqual(g.dadosDivergentes.map((x) => x.evento.id), ['valor']);
+});
+
+test('agenda padrão é diagnóstico: mostra eventos, não confere parcela nem marca cliente', () => {
+  const r = mapAppsScriptPayload(
+    {
+      clientes: [{ id: 'C1', nome: 'Mariana Souza Prado' }],
+      parcelas: [
+        { idParcela: 'P1', idCliente: 'C1', cliente: 'Mariana Souza Prado', parcela: '1/1', vencimento: '2027-01-10', previsto: 500, faltaReceber: 500 },
+      ],
+      driveEtapas: [
+        { etapa: '01- Etapa Luis', nomePasta: 'Mariana Souza Prado', urlPasta: 'https://drive.google.com/drive/folders/mariana-1' },
+      ],
+      eventosAgenda: [ev('e', 'Cobrança Mariana Prado', '2027-01-10')],
+      agendaLeitura: { ...LIDA, status: 'nao_confirmada', origem: 'agenda_padrao', motivo: 'Só diagnóstico.' },
+    },
+    HOJE
+  );
+  const a = r.healthReport.calendarAudit!;
+  assert.equal(a.diagnostico, true);
+  assert.equal(a.eventos.length, 1);
+  assert.equal(a.totais.parcelasComEvento, 0);
+  assert.equal(a.totais.parcelasNaoVerificadas, 1);
+  assert.deepEqual(a.vinculosSeguros, {});
+  assert.equal(r.clients[0].syncWarnings?.length, 0);
+  assert.equal(r.clients[0].healthCheck?.calendarOk, false);
+  assert.match(
+    buildPortfolioContextSummary(r.clients, r.calendarEvents, HOJE, { healthReport: r.healthReport }),
+    /AGENDA NÃO CONFERIDA[\s\S]*SOMENTE DIAGNÓSTICO/
   );
 });

@@ -158,7 +158,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 text-xs">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 text-xs">
             <div className="rounded-lg bg-sunken px-3 py-2">
               <p className="text-ink/60">Cache Servidor</p>
               <p className="mt-0.5 font-semibold text-ink tabular-nums">
@@ -179,6 +179,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 runtimeStatus.integrations.googleCloudNative.configured
                   ? 'Conectada'
                   : 'Pendente'}
+              </p>
+            </div>
+            <div className="rounded-lg bg-sunken px-3 py-2">
+              <p className="text-ink/60">Agenda de cobranças</p>
+              <p className="mt-0.5 font-semibold text-ink">
+                {runtimeStatus.calendarRead?.status === 'lida'
+                  ? 'Conferida'
+                  : runtimeStatus.calendarRead
+                    ? 'Não conferida'
+                    : runtimeStatus.integrations.googleCloudNative
+                          .calendarConfigured
+                      ? 'Definida, sem leitura'
+                      : 'GOOGLE_CALENDAR_ID ausente'}
               </p>
             </div>
             <div className="rounded-lg bg-sunken px-3 py-2">

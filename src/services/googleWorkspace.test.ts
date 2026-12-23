@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   batchFetchSheetRanges,
+  definirAgendaCobrancas,
   executeAtomicClientRegistration,
   executeAtomicInstallmentPayment,
   executeAtomicRetryAction,
@@ -535,6 +536,7 @@ test('fetchDriveFileContentAuthenticated calls /api/workspace/drive-file with Fi
 test('inspectAndFetchGoogleSheet reads Calendar last and reports divergences and read failures', async () => {
   const originalFetch = globalThis.fetch;
   let agendaStatus = 200;
+  let agendaEsperada = 'primary';
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     assert.equal(init?.method ?? 'GET', 'GET');
@@ -554,7 +556,7 @@ test('inspectAndFetchGoogleSheet reads Calendar last and reports divergences and
         ],
       });
     }
-    assert.ok(url.includes('/calendars/primary/events'));
+    assert.ok(url.includes(`/calendars/${encodeURIComponent(agendaEsperada)}/events`), url);
     return agendaStatus === 200
       ? Response.json({
           items: [
@@ -565,6 +567,13 @@ test('inspectAndFetchGoogleSheet reads Calendar last and reports divergences and
   }) as typeof fetch;
 
   try {
+    // Sem GOOGLE_CALENDAR_ID, a agenda principal é só diagnóstico.
+    const diag = (await inspectAndFetchGoogleSheet('t', 'planilha')).relationalSync!;
+    assert.equal(diag.healthReport.calendarAudit?.leitura.status, 'nao_confirmada');
+    assert.equal(diag.healthReport.calendarAudit?.totais.parcelasNaoVerificadas, 1);
+
+    agendaEsperada = 'cobrancas@example.com';
+    definirAgendaCobrancas(agendaEsperada);
     const lido = (await inspectAndFetchGoogleSheet('t', 'planilha')).relationalSync!;
     assert.equal(lido.calendarEvents.length, 1);
     assert.deepEqual(
@@ -576,6 +585,7 @@ test('inspectAndFetchGoogleSheet reads Calendar last and reports divergences and
     assert.equal(falhou.healthReport.calendarAudit?.leitura.status, 'falhou');
     assert.equal(falhou.healthReport.missingCalendarEventsCount, 0);
   } finally {
+    definirAgendaCobrancas(null);
     globalThis.fetch = originalFetch;
   }
 });

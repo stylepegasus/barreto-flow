@@ -20,7 +20,7 @@
 
 var SPREADSHEET_ID = '10_jWd4C2yZvaayKLKk7EiTO8Xo5-80uDKVziiUQ0LSc';
 var DRIVE_ROOT_FOLDER_NAME = 'Clientes Tráfego Pago';
-var VERSAO_CONTRATO = '2.2-agenda-auditada';
+var VERSAO_CONTRATO = '2.3-agenda-configurada';
 var SHARED_SECRET_PROPERTY = 'APPS_SCRIPT_SHARED_SECRET';
 var CALENDAR_DAYS_BACK = 60;
 var CALENDAR_DAYS_FORWARD = 180;
@@ -28,8 +28,11 @@ var CALENDAR_MAX_DAYS_BACK = 730;
 var CALENDAR_MAX_DAYS_FORWARD = 1095;
 var CALENDAR_MARGIN_DAYS = 10;
 var CALENDAR_TIMEZONE = 'America/Sao_Paulo';
-// Opcional: ID da agenda de cobranças. Sem ele, vale a agenda principal da conta.
-var CALENDAR_ID_PROPERTY = 'CALENDAR_ID';
+// ID da agenda de cobranças. Vale o enviado pelo servidor (GOOGLE_CALENDAR_ID do
+// Cloud Run) e, na falta dele, a propriedade do script com o mesmo nome.
+// Sem nenhum dos dois, a agenda principal da conta é lida SÓ PARA DIAGNÓSTICO:
+// o status sai "nao_confirmada" e nenhuma parcela é dada como conferida.
+var CALENDAR_ID_PROPERTY = 'GOOGLE_CALENDAR_ID';
 var MAX_DRIVE_FILE_BYTES = 12 * 1024 * 1024; // 12 MB
 var MAX_DRIVE_TEXT_CHARS = 100000;
 var MAX_FOLDER_TRAVERSAL_DEPTH = 12;
@@ -89,7 +92,7 @@ function doGet(e) {
     }
 
     if (acao === 'lerAgenda') {
-      var somenteAgenda = lerEventosAgenda_(periodoInformado_(params));
+      var somenteAgenda = lerEventosAgenda_(periodoInformado_(params), params.calendarId);
       return jsonResponse_({
         versaoContrato: VERSAO_CONTRATO,
         geradoEm: new Date().toISOString(),
@@ -107,7 +110,10 @@ function doGet(e) {
     var zapsignConferencia = lerAbaZapSign_(ss);
     var dashboard = lerAbaDashboard_(ss, parcelas, pagamentos);
     var driveEtapas = lerPastasDrive_();
-    var agenda = lerEventosAgenda_(calcularPeriodoAgenda_(parcelas));
+    var agenda = lerEventosAgenda_(
+      calcularPeriodoAgenda_(parcelas),
+      params.calendarId
+    );
 
     return jsonResponse_({
       versaoContrato: VERSAO_CONTRATO,
@@ -554,19 +560,33 @@ function calcularPeriodoAgenda_(parcelas) {
  * Lê a agenda de cobranças (somente leitura) e informa como a leitura terminou.
  * Falha volta em `leitura.status`: nunca como lista vazia sem explicação.
  */
-function lerEventosAgenda_(periodo) {
-  var leitura = { status: 'lida', de: periodo.de, ate: periodo.ate };
+function lerEventosAgenda_(periodo, calendarIdDoServidor) {
+  var leitura = {
+    status: 'lida',
+    origem: 'agenda_configurada',
+    de: periodo.de,
+    ate: periodo.ate,
+  };
   var out = [];
   try {
     var calendarId = String(
-      PropertiesService.getScriptProperties().getProperty(CALENDAR_ID_PROPERTY) || ''
+      calendarIdDoServidor ||
+        PropertiesService.getScriptProperties().getProperty(CALENDAR_ID_PROPERTY) ||
+        ''
     ).trim();
+    if (!calendarId) {
+      leitura.status = 'nao_confirmada';
+      leitura.origem = 'agenda_padrao';
+      leitura.motivo =
+        'GOOGLE_CALENDAR_ID não está definido: os eventos são da agenda principal da conta e servem só para diagnóstico.';
+    }
     var cal = calendarId
       ? CalendarApp.getCalendarById(calendarId)
       : CalendarApp.getDefaultCalendar();
     if (!cal) {
       leitura.status = 'falhou';
-      leitura.motivo = 'Agenda não encontrada ou sem acesso para a conta do Apps Script.';
+      leitura.motivo =
+        'A agenda de cobranças não foi encontrada ou a conta do Apps Script não tem acesso a ela.';
       return { eventos: out, leitura: leitura };
     }
 
@@ -582,7 +602,7 @@ function lerEventosAgenda_(periodo) {
         ilegiveis += 1;
       }
     }
-    if (ilegiveis > 0) {
+    if (ilegiveis > 0 && leitura.status === 'lida') {
       leitura.status = 'parcial';
       leitura.motivo = ilegiveis + ' evento(s) não puderam ser lidos.';
     }

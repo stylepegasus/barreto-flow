@@ -466,7 +466,7 @@ export function runPortfolioHealthCheck(
       });
     }
     let calendarDivergences = 0;
-    for (const evento of calendarAudit.eventos) {
+    for (const evento of calendarAudit.diagnostico ? [] : calendarAudit.eventos) {
       if (evento.clienteId !== client.id) continue;
       for (const alerta of evento.alertas) {
         // Informativo não tira a cliente da lista de íntegras.

@@ -74,6 +74,8 @@ export interface WorkspaceRuntimeStatus {
       configured: boolean;
       active: boolean;
       spreadsheetIdConfigured: boolean;
+      calendarConfigured?: boolean;
+      calendarId?: string | null;
       driveRootFolderConfigured: boolean;
       serviceAccountEmail: string | null;
       lastFallbackReason: string | null;
@@ -403,6 +405,17 @@ export async function discoverBarretoWorkspace(
   };
 }
 
+/** ID da agenda de cobranças informado pelo servidor (GOOGLE_CALENDAR_ID). */
+let agendaCobrancasId = '';
+
+/**
+ * Leitura e gravação da conexão manual passam a usar a agenda definida no
+ * servidor. Sem ela, a principal da conta é lida só para diagnóstico.
+ */
+export function definirAgendaCobrancas(id: string | null | undefined): void {
+  agendaCobrancasId = String(id ?? '').trim();
+}
+
 export async function inspectAndFetchGoogleSheet(
   accessToken: string,
   spreadsheetId: string,
@@ -486,7 +499,8 @@ export async function inspectAndFetchGoogleSheet(
     const agenda = await lerAgendaGoogle({
       buscar: (url, init) => fetch(url, init),
       accessToken,
-      calendarId: 'primary',
+      calendarId: agendaCobrancasId || 'primary',
+      origem: agendaCobrancasId ? 'agenda_configurada' : 'agenda_padrao',
       periodo: calcularPeriodoAgenda(
         (planilha.parcelas ?? [])
           .filter((p) => Number(p.faltaReceber ?? 0) > 0)
@@ -680,6 +694,8 @@ export async function syncCalendarBillingEvent(
     'Content-Type': 'application/json',
   };
 
+  const agenda = encodeURIComponent(agendaCobrancasId || 'primary');
+
   // Standard reference time: 13h30 to 14h30 (America/Sao_Paulo)
   const payload = {
     summary: params.summary,
@@ -696,7 +712,7 @@ export async function syncCalendarBillingEvent(
 
   if (params.eventId) {
     const patchRes = await fetch(
-      `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(params.eventId)}`,
+      `https://www.googleapis.com/calendar/v3/calendars/${agenda}/events/${encodeURIComponent(params.eventId)}`,
       {
         method: 'PATCH',
         headers,
@@ -710,7 +726,7 @@ export async function syncCalendarBillingEvent(
   }
 
   const createRes = await fetch(
-    'https://www.googleapis.com/calendar/v3/calendars/primary/events',
+    `https://www.googleapis.com/calendar/v3/calendars/${agenda}/events`,
     {
       method: 'POST',
       headers,

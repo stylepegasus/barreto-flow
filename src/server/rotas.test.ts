@@ -99,6 +99,19 @@ test('Laura recebe só o que é dela', async (t) => {
   assert.ok(h.corpo.itens.every((x: { usuarioId: string }) => x.usuarioId === 'laura'));
 });
 
+test('honorários: só Gilmar, Paulo e Luis', async (t) => {
+  const s = await subir(t);
+  for (const q of ['gilmar', 'paulo', 'luis', 'carlos', 'paulo_filho', 'cleide', 'laura']) {
+    const { corpo } = await s.chamar(q, '/painel');
+    // Quem não tem a permissão recebe a lista sem ela ou nem abre o painel.
+    assert.equal(
+      Boolean(corpo.permissoes?.includes('honorarios')),
+      ['gilmar', 'paulo', 'luis'].includes(q),
+      q
+    );
+  }
+});
+
 test('cada linha da tabela de permissões, pelo endereço', async (t) => {
   const s = await subir(t);
   const { casos } = await s.fluxo.listas();

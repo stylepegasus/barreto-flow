@@ -66,6 +66,7 @@ import {
   executeAtomicClientRegistration,
   executeAtomicInstallmentPayment,
   executeAtomicRetryAction,
+  definirAgendaCobrancas,
   fetchWorkspaceStatusAuthenticated,
   getCachedAppsScriptSync,
   inspectAndFetchGoogleSheet,
@@ -446,6 +447,7 @@ export default function HonorariosApp({
       const idToken = await getFirebaseIdToken();
       if (!idToken) return;
       const status = await fetchWorkspaceStatusAuthenticated(idToken);
+      definirAgendaCobrancas(status.integrations.googleCloudNative.calendarId);
       if (isMountedRef.current) {
         setRuntimeStatus(status);
       }

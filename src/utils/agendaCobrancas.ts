@@ -91,6 +91,31 @@ export type CodigoAlertaAgenda =
   | 'SEM_DATA'
   | 'INDEFINIDO';
 
+/**
+ * acento: só acento, partícula ou abreviação (Jr./Júnior); mesma pessoa.
+ * sufixo: Filho, Neto, Júnior ou sobrenome final a mais; pode ser outra pessoa.
+ * grafia: uma letra trocada. incompleto: falta parte do nome.
+ * diferente: pasta ligada à cliente por semelhança fraca.
+ */
+export type TipoDivergenciaNome =
+  | 'acento'
+  | 'sufixo'
+  | 'grafia'
+  | 'incompleto'
+  | 'diferente';
+
+export interface NomeDivergente {
+  tipo: TipoDivergenciaNome;
+  severidade: 'warning' | 'info';
+  fonteBase: 'planilha' | 'drive';
+  nomeBase: string;
+  fonte: 'drive' | 'calendar';
+  nome: string;
+  clienteId?: string;
+  /** Quantos eventos trazem este mesmo nome (só para o Calendar). */
+  eventos: number;
+}
+
 export interface AlertaAgenda {
   codigo: CodigoAlertaAgenda;
   severidade: 'warning' | 'info';
@@ -128,6 +153,11 @@ export interface AuditoriaAgenda {
   leitura: AgendaLeitura;
   /** true somente quando a agenda foi lida por inteiro. */
   verificavel: boolean;
+  /**
+   * Eventos vindos de agenda não confirmada como a de cobranças. São exibidos
+   * para diagnóstico, mas não conferem parcela nem marcam cliente.
+   */
+  diagnostico: boolean;
   driveLido: boolean;
   totais: {
     eventosLidos: number;
@@ -146,6 +176,8 @@ export interface AuditoriaAgenda {
   };
   eventos: EventoConciliado[];
   parcelasPendentes: ParcelaPendenteAgenda[];
+  /** Nomes que não batem entre Planilha, Drive e Calendar, sem repetição. */
+  nomesDivergentes: NomeDivergente[];
   /** parcela → id do evento, só com identidade exata e mesma data. */
   vinculosSeguros: Record<string, string>;
 }
@@ -198,7 +230,8 @@ const STATUS_LEITURA = new Set<AgendaLeitura['status']>([
 
 /**
  * Situação da leitura informada pela origem. Versões antigas do Apps Script não
- * a informam: nesse caso, lista vazia não prova que a agenda está vazia.
+ * a informam e liam a agenda padrão da conta: não provam nada sobre a agenda de
+ * cobranças, com ou sem eventos.
  */
 export function resolverLeituraAgenda(payload: {
   agendaLeitura?: AgendaLeitura;
@@ -212,7 +245,17 @@ export function resolverLeituraAgenda(payload: {
     typeof informada === 'object' &&
     STATUS_LEITURA.has(informada.status)
   ) {
-    return informada;
+    // Só a agenda configurada vale como conferida. O Code.gs 2.2 dizia "lida"
+    // mesmo lendo a agenda padrão, sem informar a origem.
+    return informada.status === 'lida' && informada.origem !== 'agenda_configurada'
+      ? {
+          ...informada,
+          status: 'nao_confirmada',
+          motivo:
+            informada.motivo ??
+            'A origem não confirmou que leu a agenda de cobranças definida em GOOGLE_CALENDAR_ID.',
+        }
+      : informada;
   }
   if (!Array.isArray(payload.eventosAgenda) || payload.eventosAgenda.length === 0) {
     return {
@@ -227,7 +270,9 @@ export function resolverLeituraAgenda(payload: {
       ? dataHoraLocal(payload.geradoEm).dataISO
       : undefined;
   return {
-    status: 'lida',
+    status: 'nao_confirmada',
+    motivo:
+      'Os eventos vieram de uma versão do Apps Script que não informa qual agenda leu.',
     // O contrato 2.1 lia sempre 60 dias para trás e 180 para a frente.
     de: gerado ? somarDias(gerado, -AGENDA_DIAS_ATRAS) : undefined,
     ate: gerado ? somarDias(gerado, AGENDA_DIAS_A_FRENTE) : undefined,
@@ -297,7 +342,7 @@ function palavras(texto: string): string[] {
 function tokensNome(nome: string): string[] {
   return palavras(nome.replace(/\([^)]*\)/g, ' ')).filter(
     (t) => !CONECTIVOS.has(t) && !/^\d+$/.test(t)
-  );
+  ).map((t) => (t === 'jr' ? 'junior' : t));
 }
 
 function extrairNome(titulo: string): string | undefined {
@@ -483,6 +528,56 @@ function compararNomes(evento: string[], cadastro: string[]): NivelNome {
     : 'diferente';
 }
 
+const SUFIXOS_FAMILIARES = new Set([
+  'filho', 'filha', 'junior', 'neto', 'neta', 'sobrinho', 'sobrinha',
+]);
+
+/** Nome como está escrito, sem distinguir caixa, pontuação ou número. */
+function grafiaLiteral(nome: string): string {
+  return nome
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^\p{L}]+/gu, ' ')
+    .trim();
+}
+
+export function classificarDivergenciaNome(
+  base: string,
+  outro: string
+): TipoDivergenciaNome | undefined {
+  const a = tokensNome(base);
+  const b = tokensNome(outro);
+  if (a.join(' ') === b.join(' ')) {
+    return grafiaLiteral(base) === grafiaLiteral(outro) ? undefined : 'acento';
+  }
+  const semSufixo = (t: string[]) =>
+    t.filter((x) => !SUFIXOS_FAMILIARES.has(x)).join(' ');
+  if (semSufixo(a) === semSufixo(b)) return 'sufixo';
+  if (a.length === b.length && a.every((t, i) => tokenParecido(t, b[i]))) {
+    return 'grafia';
+  }
+  const [curto, longo] = a.length <= b.length ? [a, b] : [b, a];
+  if (curto.length >= 2 && curto.every((t, i) => t === longo[i])) return 'sufixo';
+  return compararNomes(a, b) === 'diferente' ? 'diferente' : 'incompleto';
+}
+
+const DESCRICAO_TIPO: Record<TipoDivergenciaNome, string> = {
+  acento: 'acento ou partícula',
+  sufixo: 'sufixo ou sobrenome a mais; pode ser outra pessoa',
+  grafia: 'uma letra diferente',
+  incompleto: 'nome incompleto',
+  diferente: 'nomes diferentes; pode ser outra pessoa',
+};
+
+const NOME_FONTE = { planilha: 'Planilha', drive: 'Drive', calendar: 'Calendar' };
+
+export function descreverNomeDivergente(n: NomeDivergente): string {
+  return `${NOME_FONTE[n.fonteBase]} "${n.nomeBase}" × ${NOME_FONTE[n.fonte]} "${n.nome}" (${DESCRICAO_TIPO[n.tipo]})${
+    n.eventos > 1 ? `, em ${n.eventos} eventos` : ''
+  }.`;
+}
+
 interface Cadastro<T> {
   item: T;
   tokens: string[];
@@ -570,6 +665,14 @@ function nomeDaPasta(pasta: string): string {
     );
 }
 
+/** Nome da cliente na pasta, sem código, ação ou outra anotação. */
+function nomeClienteNaPasta(pasta: string, cliente: string): string {
+  const limpo = nomeDaPasta(pasta).trim();
+  return tokensNome(limpo).join(' ') === tokensNome(cliente).join(' ')
+    ? limpo
+    : (extrairNome(limpo) ?? limpo);
+}
+
 const situacaoPrecisaAtencao = (s: SituacaoEvento) =>
   s === 'sem_parcela' ||
   s === 'so_no_drive' ||
@@ -596,6 +699,7 @@ export function conciliarAgenda(entrada: {
   const hoje = entrada.hojeISO ?? hojeEmSaoPaulo();
   const driveLido = entrada.driveLido ?? true;
   const verificavel = leitura.status === 'lida';
+  const diagnostico = leitura.status === 'nao_confirmada';
 
   // 1º Planilha
   const daPlanilha: Array<Cadastro<ClientCase>> = clientes.map((c) => {
@@ -627,6 +731,42 @@ export function conciliarAgenda(entrada: {
         compararTexto(a.hora ?? '', b.hora ?? '') ||
         compararTexto(a.chave, b.chave)
     );
+
+  const nomes = new Map<string, NomeDivergente>();
+  const registrarNome = (n: Omit<NomeDivergente, 'severidade' | 'eventos'>) => {
+    const chave = [n.clienteId, n.fonteBase, n.nomeBase, n.fonte, grafiaLiteral(n.nome)].join('|');
+    const anterior = nomes.get(chave);
+    if (anterior) {
+      anterior.eventos += 1;
+      return;
+    }
+    nomes.set(chave, {
+      ...n,
+      severidade: n.tipo === 'acento' ? 'info' : 'warning',
+      eventos: n.fonte === 'calendar' ? 1 : 0,
+    });
+  };
+
+  // Planilha × Drive: a pasta já ligada à cliente tem o mesmo nome?
+  const pastaPorUrl = new Map(
+    (entrada.driveEtapas ?? []).map((d) => [String(d.urlPasta ?? ''), d])
+  );
+  for (const cliente of clientes) {
+    const pasta = pastaPorUrl.get(cliente.driveFolderUrl)?.nomePasta;
+    if (cliente.isCanceled || !pasta) continue;
+    const nome = nomeClienteNaPasta(pasta, cliente.fullName);
+    const tipo = classificarDivergenciaNome(cliente.fullName, nome);
+    // A leitura pelo navegador entrega a pasta já sem acento: não é divergência.
+    if (!tipo || (tipo === 'acento' && pasta === normalizeText(pasta))) continue;
+    registrarNome({
+      tipo,
+      fonteBase: 'planilha',
+      nomeBase: cliente.fullName,
+      fonte: 'drive',
+      nome,
+      clienteId: cliente.id,
+    });
+  }
 
   const eventosPorCliente = new Map<
     string,
@@ -700,11 +840,22 @@ export function conciliarAgenda(entrada: {
       const cliente = candidatos[0];
       evento.clienteId = cliente.id;
       evento.clienteNome = cliente.fullName;
-      if (achado.nivel === 'divergente') {
+      const nomeEvento = evento.nomeNoEvento ?? evento.titulo;
+      const tipo = classificarDivergenciaNome(cliente.fullName, nomeEvento);
+      if (tipo && (achado.nivel === 'divergente' || tipo === 'acento')) {
+        registrarNome({
+          tipo,
+          fonteBase: 'planilha',
+          nomeBase: cliente.fullName,
+          fonte: 'calendar',
+          nome: nomeEvento,
+          clienteId: cliente.id,
+        });
         alertar(
           evento,
           'NOME_DIVERGENTE',
-          `Nome no Calendar ("${evento.nomeNoEvento ?? evento.titulo}") diverge da planilha ("${cliente.fullName}"). Evento de ${dataBR(evento.dataISO)}.`
+          `Nome no Calendar ("${nomeEvento}") diverge da planilha ("${cliente.fullName}"): ${DESCRICAO_TIPO[tipo]}. Evento de ${dataBR(evento.dataISO)}.`,
+          tipo === 'acento' ? 'info' : 'warning'
         );
       }
       if (!evento.dataISO) {
@@ -733,6 +884,17 @@ export function conciliarAgenda(entrada: {
       evento.situacao = 'so_no_drive';
       evento.pastaDrive = String(noDrive.nomePasta ?? '').trim();
       evento.etapaDrive = String(noDrive.etapa ?? '').trim();
+      const nomePasta = nomeClienteNaPasta(evento.pastaDrive, evento.nomeNoEvento);
+      const tipo = classificarDivergenciaNome(nomePasta, evento.nomeNoEvento);
+      if (tipo) {
+        registrarNome({
+          tipo,
+          fonteBase: 'drive',
+          nomeBase: nomePasta,
+          fonte: 'calendar',
+          nome: evento.nomeNoEvento,
+        });
+      }
       alertar(
         evento,
         'SO_NO_DRIVE',
@@ -796,6 +958,7 @@ export function conciliarAgenda(entrada: {
         eventoDaParcela.set(parcela, melhor.evento);
         melhor.evento.parcelaId = parcela.id;
         if (
+          !diagnostico &&
           melhor.exato &&
           melhor.evento.id &&
           melhor.evento.dataISO === parcela.dueDate
@@ -864,7 +1027,7 @@ export function conciliarAgenda(entrada: {
           `${ref}: quitada na planilha, mas o evento de cobrança de ${dataBR(evento.dataISO)} continua aberto. Não cobrar.`
         );
       }
-      evento.situacao = evento.alertas.length
+      evento.situacao = evento.alertas.some((a) => a.severidade === 'warning')
         ? 'conciliado_com_divergencia'
         : 'conciliado';
     }
@@ -924,7 +1087,7 @@ export function conciliarAgenda(entrada: {
         eventoChave: evento?.chave,
         situacao:
           // Evento recém-criado pelo próprio Flow ainda não voltou na leitura.
-          evento || parcela.calendarEventId
+          !diagnostico && (evento || parcela.calendarEventId)
             ? 'com_evento'
             : !verificavel
               ? 'nao_verificada'
@@ -943,6 +1106,7 @@ export function conciliarAgenda(entrada: {
   return {
     leitura,
     verificavel,
+    diagnostico,
     driveLido,
     totais: {
       eventosLidos: eventos.length,
@@ -965,6 +1129,13 @@ export function conciliarAgenda(entrada: {
     },
     eventos,
     parcelasPendentes,
+    nomesDivergentes: [...nomes.values()].sort(
+      (a, b) =>
+        Number(a.severidade === 'info') - Number(b.severidade === 'info') ||
+        compararTexto(a.nomeBase, b.nomeBase) ||
+        compararTexto(a.fonte, b.fonte) ||
+        compararTexto(a.nome, b.nome)
+    ),
     vinculosSeguros,
   };
 }
@@ -1019,4 +1190,49 @@ export function listarAlertasAgenda(
         compararTexto(a.evento.chave, b.evento.chave) ||
         compararTexto(a.codigo, b.codigo)
     );
+}
+
+const ALERTAS_DE_CASAMENTO = new Set<CodigoAlertaAgenda>([
+  'DATA_DIVERGENTE',
+  'VALOR_DIVERGENTE',
+  'PARCELA_DIVERGENTE',
+  'PAGO_SO_NA_AGENDA',
+  'PARCELA_JA_PAGA',
+]);
+
+export interface GruposAuditoriaAgenda {
+  /** 1. A agenda não foi conferida: nada abaixo dela pode ser concluído. */
+  naoConferida?: string;
+  /** 2. Parcela pendente na planilha, agenda lida, nenhum evento. */
+  parcelasSemEvento: ParcelaPendenteAgenda[];
+  /** 3. Evento de cobrança que não corresponde a parcela nenhuma. */
+  eventosSemCasamento: Array<AlertaAgenda & { evento: EventoConciliado }>;
+  /** 4. Mesma pessoa provável, nome escrito de outro jeito. */
+  nomesDivergentes: NomeDivergente[];
+  /** 5. Evento casado, mas com data, valor, parcela ou pagamento diferente. */
+  dadosDivergentes: Array<AlertaAgenda & { evento: EventoConciliado }>;
+}
+
+/** Separa os achados em grupos que não se confundem. Usado na tela e na Dona. */
+export function agruparAuditoriaAgenda(
+  auditoria: AuditoriaAgenda | undefined,
+  hojeISO: string
+): GruposAuditoriaAgenda {
+  const alertas = listarAlertasAgenda(auditoria, hojeISO).filter(
+    (a) => a.codigo !== 'NOME_DIVERGENTE'
+  );
+  return {
+    naoConferida: avisoLeituraAgenda(auditoria),
+    parcelasSemEvento: (auditoria?.parcelasPendentes ?? [])
+      .filter((p) => p.situacao === 'sem_evento')
+      .sort(
+        (a, b) =>
+          compararTexto(a.vencimento, b.vencimento) ||
+          compararTexto(a.clienteNome, b.clienteNome)
+      ),
+    eventosSemCasamento: alertas.filter((a) => !ALERTAS_DE_CASAMENTO.has(a.codigo)),
+    // Cache do navegador gravado pela versão anterior não traz este campo.
+    nomesDivergentes: auditoria?.nomesDivergentes ?? [],
+    dadosDivergentes: alertas.filter((a) => ALERTAS_DE_CASAMENTO.has(a.codigo)),
+  };
 }

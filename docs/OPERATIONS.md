@@ -104,10 +104,16 @@ O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspac
 ### 2026-12-23 — Conciliação da agenda: 1º Planilha, 2º Drive, 3º Calendar
 - **Regra:** a planilha manda. O Calendar nunca altera valor, vencimento nem baixa. Nada grava em planilha, Drive ou agenda.
 - **Motor único:** `src/utils/agendaCobrancas.ts` normaliza o evento (nome, data e hora de São Paulo, valor, parcela) e o cruza com planilha e Drive. Cada evento lido termina em uma única situação; cada evento cobre no máximo uma parcela.
-- **Alertas:** parcela sem evento; nome, data, valor ou número de parcela divergente; paga só na agenda; evento aberto de parcela quitada; cliente cancelada; nome só no Drive; nome que não consta; nome ambíguo; cobrança sem nome ou sem data; duplicado. Aparecem na auditoria do Dashboard, em Clientes e no contexto da Dona.
-- **Agenda não lida não é agenda vazia:** falha, leitura parcial ou falta de configuração aparecem como "agenda NÃO conferida", e nenhuma parcela é acusada de não ter evento.
+- **Grupos da auditoria (Dashboard e Dona), sem mistura:**
+  1. **Agenda NÃO conferida:** leitura falhou, veio em parte, não está configurada ou não é a agenda de cobranças. Nenhuma parcela é acusada.
+  2. **Parcelas pendentes sem evento:** em aberto na planilha, agenda lida, nenhuma cobrança.
+  3. **Eventos sem casamento:** cobrança na agenda sem parcela na planilha (fora da planilha, só no Drive, ambíguo, duplicado, cancelada, sem nome ou sem data).
+  4. **Nomes divergentes** entre Planilha, Drive e Calendar: acento ou partícula (informativo, mesma pessoa); sufixo, grafia ou nome incompleto (pode ser outra pessoa, sem vínculo de gravação).
+  5. **Data, valor ou pagamento divergente** em evento já casado.
 - **Período lido:** cobre as parcelas em aberto da planilha (mínimo de 60 dias para trás e 180 para a frente; máximo de 730 e 1.095).
-- **Para ligar a agenda (uma das duas opções):**
-  1. Compartilhar a agenda de cobranças como leitor com a conta de serviço e definir `GOOGLE_CALENDAR_ID`; ou
-  2. Colar `docs/apps-script/Code.gs` no Apps Script e publicar nova versão **na mesma implantação** (a URL não muda). A propriedade `CALENDAR_ID` é opcional; sem ela vale a agenda principal da conta.
-- **Conferência:** `GET /api/workspace/status` traz `calendarRead` (situação e período). Os registros do servidor levam só contagens, sem nome de cliente nem título de evento.
+- **`GOOGLE_CALENDAR_ID` é obrigatório para conferir a agenda.** Use o ID da agenda de cobranças (Google Agenda → Configurações da agenda → Integrar agenda). `primary` não vale. O servidor usa o mesmo ID em três caminhos:
+  1. leitura nativa: a agenda deve estar compartilhada com a conta de serviço do Cloud Run com "Ver todos os detalhes do evento" (só livre/ocupado é recusado);
+  2. Apps Script: o servidor envia o ID em cada pedido. Exige colar `docs/apps-script/Code.gs` e publicar nova versão **na mesma implantação** (a URL não muda). A propriedade do script `GOOGLE_CALENDAR_ID` serve de reserva e substitui a antiga `CALENDAR_ID`;
+  3. conexão manual no navegador.
+- **Fallback só de diagnóstico:** sem o ID, a agenda principal da conta ainda é lida, mas a leitura sai como `nao_confirmada` / `agenda_padrao`. Os eventos aparecem na auditoria, nenhuma parcela conta como conferida e nenhuma cliente é marcada. Versão antiga do Apps Script recebe o mesmo tratamento. Com o ID definido e inacessível, o sistema informa a falha e **não** recorre à agenda principal.
+- **Conferência:** `GET /api/workspace/status` traz `calendarRead` (situação, origem, período e motivo). Os registros do servidor levam só contagens, sem nome de cliente nem título de evento.
