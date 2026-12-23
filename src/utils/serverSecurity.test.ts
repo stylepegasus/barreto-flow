@@ -4,6 +4,7 @@ import {
   InMemoryRateLimiter,
   buildContentSecurityPolicy,
   buildSecurityHeaders,
+  enderecoDeRedirecionamento,
   extractClientIp,
   isRequestBlockedByServerReadOnly,
   isServerReadOnlyMode,
@@ -174,4 +175,11 @@ test('clearBarretoBrowserStorage purges all barreto_* keys from localStorage and
   assert.equal(localMock.has('other_app_key'), true);
   assert.equal(sessionMock.has('barreto_swr_server_v3'), false);
   assert.equal(sessionMock.has('other_session_key'), true);
+});
+
+test('redirecionamento só aceita a raiz de um site HTTPS', () => {
+  assert.equal(enderecoDeRedirecionamento(undefined), null);
+  assert.equal(enderecoDeRedirecionamento('http://novo.exemplo.com'), null);
+  assert.equal(enderecoDeRedirecionamento('javascript:alert(1)'), null);
+  assert.equal(enderecoDeRedirecionamento('https://novo.exemplo.com/x?y=1'), 'https://novo.exemplo.com/');
 });

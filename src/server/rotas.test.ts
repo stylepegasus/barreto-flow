@@ -71,8 +71,9 @@ test('e-mail fora da lista, token falso e usuário bloqueado não veem nada', as
   assert.equal((await fetch(`${s.base}/painel`)).status, 401);
   assert.equal((await fetch(`${s.base}/painel`, { headers: { Authorization: 'Bearer demo:gilmar' } })).status, 401);
   assert.equal((await s.verificar(token('gilmar@demo.local', { email_verified: false }))).ok, false);
+  // Painel ligado: a lista antiga não abre honorários para quem está fora da equipe.
   const antigo = await s.verificar(token('antigo@teste.com'));
-  assert.ok(antigo.ok && antigo.usuario.perfil === 'consulta');
+  assert.ok(!antigo.ok && antigo.status === 403);
 
   assert.equal((await s.chamar('carlos', '/painel')).status, 200);
   await s.chamar('gilmar', '/usuarios/carlos', { email: 'carlos@demo.local', ativo: false }, 'PUT');

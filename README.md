@@ -9,6 +9,7 @@ Sistema interno de tarefas do escritório (do contrato ao protocolo, publicaçõ
 - **Deploy Automático:** Push na branch `main` dispara o Cloud Build (Developer Connect) utilizando o [`Dockerfile`](./Dockerfile) na raiz e publica automaticamente no serviço `barreto-flow-git` (`europe-west1`).
 - **Atenção (`barreto-flow.ai.studio`):** a URL `barreto-flow.ai.studio` aponta para o applet legado do Google AI Studio (`barreto-flow` em `us-east1`), separado do pipeline de produção GitHub/Cloud Run. Para uso diário no escritório, utilize sempre a URL oficial do `barreto-flow-git` acima.
 - **Painel de tarefas (instalar, usar, recuperar):** [`docs/PAINEL.md`](./docs/PAINEL.md).
+- **Mudança para São Paulo (corte e volta):** [`docs/SAO-PAULO.md`](./docs/SAO-PAULO.md).
 - **Documentação Operacional e Histórico:** consulte [`docs/OPERATIONS.md`](./docs/OPERATIONS.md).
 
 ## Execução Local

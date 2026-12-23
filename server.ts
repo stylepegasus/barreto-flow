@@ -8,6 +8,7 @@ import type { Content, Part } from '@google/genai';
 import {
   InMemoryRateLimiter,
   buildSecurityHeaders,
+  enderecoDeRedirecionamento,
   extractClientIp,
   isRequestBlockedByServerReadOnly,
   isServerReadOnlyMode,
@@ -1915,7 +1916,15 @@ async function startServer() {
         },
       })
     );
+    // Mudança de endereço: só a página redireciona. API e arquivos seguem
+    // respondendo, então quem está com o app aberto não é interrompido.
+    const novoEndereco = enderecoDeRedirecionamento(process.env.REDIRECIONAR_PARA);
     app.get('*', (_req, res) => {
+      if (novoEndereco) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.redirect(302, novoEndereco);
+        return;
+      }
       if (!fs.existsSync(distIndexPath)) {
         res
           .status(503)

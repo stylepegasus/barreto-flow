@@ -207,3 +207,13 @@ export function isRequestBlockedByServerReadOnly(
   if (path.startsWith('/api/flow/') || path === '/api/jobs/diario') return false;
   return path.startsWith('/api/');
 }
+
+/** Endereço novo do app, ou null. Só aceita a raiz de um site HTTPS. */
+export function enderecoDeRedirecionamento(bruto: string | undefined): string | null {
+  try {
+    const u = new URL(String(bruto ?? '').trim());
+    return u.protocol === 'https:' ? `${u.origin}/` : null;
+  } catch {
+    return null;
+  }
+}

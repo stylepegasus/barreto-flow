@@ -17,15 +17,17 @@ Abra `http://localhost:8080/?demo=gilmar`. Troque o nome por `paulo`, `luis`, `c
 2. No Cloud Shell do projeto, clone o repositório e rode `bash scripts/configurar-gcp.sh`. Ele mostra o plano antes de agir.
 3. Entre com a conta do Gilmar e confira a tela **Equipe e regras**.
 
-`AUTHORIZED_EMAILS` continua valendo: quem está nela e não está na equipe vê honorários. Tire de lá quem só faz tarefas.
+Com o painel ligado, só entra quem está no cadastro da equipe. `AUTHORIZED_EMAILS` vale apenas para o serviço com o painel desligado.
+
+O script cria um serviço em São Paulo e não altera o da Europa. O corte e a volta estão em [SAO-PAULO.md](SAO-PAULO.md).
 
 ### Ligar cada integração
 
-Ligue uma por vez, com `gcloud run services update barreto-flow-git --region=europe-west1 --update-env-vars=...`.
+Ligue uma por vez, com `gcloud run services update barreto-flow-git --region=southamerica-east1 --update-env-vars=...`.
 
 | Integração | O que preencher | Antes de ligar |
 |---|---|---|
-| Pastas do Drive | `FLOW_DRIVE_ENABLED=true`, `FLOW_DRIVE_ROOT_FOLDER_ID` | Copie a pasta raiz e compartilhe a cópia como **Editor** com a conta de serviço do Cloud Run. Teste nela. |
+| Pastas do Drive | `FLOW_DRIVE_ENABLED=true`, `FLOW_DRIVE_ROOT_FOLDER_ID` | Crie uma pasta de teste separada da real e compartilhe-a como **Editor** com a conta de serviço do Cloud Run. Teste nela. |
 | Publicações (DJEN) | `DJEN_ENABLED=true`, `DJEN_OAB`, `DJEN_UF` | O endereço e o formato do DJEN não foram testados ao vivo. Mantenha o Recorte Digital até comparar os dois por duas semanas. |
 | Sugestão do Claude | segredo `ANTHROPIC_API_KEY` | Defina limite de gasto no Console da Anthropic. O Gilmar autoriza na tela Equipe. |
 | E-mail diário | `EMAIL_RESUMO=true` e as três `DRIVE_OAUTH_*` | O token precisa dos escopos `drive` e `gmail.send`. |
