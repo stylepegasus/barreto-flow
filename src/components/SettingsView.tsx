@@ -182,6 +182,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </p>
             </div>
             <div className="rounded-lg bg-sunken px-3 py-2">
+              <p className="text-ink/60">Controle Paulo e Bambu</p>
+              <p className="mt-0.5 font-semibold text-ink">
+                {runtimeStatus.controleRead?.status === 'lida'
+                  ? 'Lido'
+                  : runtimeStatus.controleRead?.status === 'parcial'
+                    ? 'Lido em parte'
+                    : runtimeStatus.controleRead?.status === 'falhou'
+                      ? 'Falhou'
+                      : runtimeStatus.integrations.googleCloudNative.controleConfigured
+                        ? 'Definido, sem leitura'
+                        : 'CONTROLE_PAULO_BAMBU_SHEET_ID ausente'}
+              </p>
+            </div>
+            <div className="rounded-lg bg-sunken px-3 py-2">
               <p className="text-ink/60">Agenda de cobranças</p>
               <p className="mt-0.5 font-semibold text-ink">
                 {runtimeStatus.calendarRead?.status === 'lida'

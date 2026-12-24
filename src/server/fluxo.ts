@@ -9,6 +9,7 @@
  *      mesma transação.
  * Se 2 falhar, o caso não muda. Se 3 falhar, a pasta volta para a origem.
  */
+import type { ItemConferencia } from '../utils/controleCobrancas.ts';
 import crypto from 'node:crypto';
 import {
   CONFIG_PADRAO,
@@ -1514,6 +1515,36 @@ export class Fluxo {
         this.marcar(tx);
         n += 1;
       });
+    }
+    return n;
+  }
+
+  /**
+   * Conferência pedida na planilha de controle: contrato para quem cuida de
+   * contratos, ação para quem cuida de minutas. Uma por cliente, motivo e mês.
+   * O texto não leva valor nem parcela: a equipe não tem acesso a honorários.
+   */
+  async tarefasDeConferencia(itens: ItemConferencia[]): Promise<number> {
+    const cfg = await this.config();
+    const destino = {
+      contrato: { quem: cfg.responsaveis.contrato, texto: 'Conferir o contrato na pasta da cliente e anotar o resultado.' },
+      acao: { quem: cfg.responsaveis.minuta, texto: 'Conferir se há ação da cliente no painel e anotar o número do processo.' },
+    };
+    let n = 0;
+    for (const item of itens) {
+      for (const motivo of item.motivos) {
+        const id = idSeguro(`conf-${motivo}-${item.clienteId}-${this.hoje().slice(0, 7)}`);
+        await this.db.transacao(async (tx) => {
+          if (await tx.ler('tarefas', id)) return;
+          tx.criar<Tarefa>('tarefas', {
+            ...this.novaTarefa({ agora: this.agoraISO() }, null, 'outro', destino[motivo].quem, destino[motivo].texto),
+            id,
+            cliente: item.cliente,
+          });
+          this.marcar(tx);
+          n += 1;
+        });
+      }
     }
     return n;
   }

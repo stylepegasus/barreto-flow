@@ -5,10 +5,11 @@
  * seguinte, e as demais não são afetadas.
  */
 import { diaUtil, hojeSP, type Publicacao, type Usuario } from '../flow/dominio.ts';
+import type { ItemConferencia } from '../utils/controleCobrancas.ts';
 import type { Fluxo } from './fluxo.ts';
 import type { Classificador, FonteDePublicacoes } from './publicacoes.ts';
 
-export type Parte = 'prazos' | 'pastas' | 'publicacoes' | 'cobranca' | 'email';
+export type Parte = 'prazos' | 'pastas' | 'publicacoes' | 'cobranca' | 'conferencia' | 'email';
 
 export interface RegistroRotina {
   id: string; // YYYY-MM-DD
@@ -33,6 +34,7 @@ export class Rotina {
   readonly fonte: FonteDePublicacoes | null;
   readonly classificar: Classificador | null;
   private readonly atrasados: (() => Promise<{ clienteId: string; cliente: string; resumo: string }[]>) | null;
+  private readonly conferencias: (() => Promise<ItemConferencia[]>) | null;
   private readonly enviar: Enviar | null;
   private readonly appUrl: string;
 
@@ -41,6 +43,7 @@ export class Rotina {
     fonte?: FonteDePublicacoes | null;
     classificar?: Classificador | null;
     atrasados?: (() => Promise<{ clienteId: string; cliente: string; resumo: string }[]>) | null;
+    conferencias?: (() => Promise<ItemConferencia[]>) | null;
     enviar?: Enviar | null;
     appUrl?: string;
   }) {
@@ -48,6 +51,7 @@ export class Rotina {
     this.fonte = op.fonte ?? null;
     this.classificar = op.classificar ?? null;
     this.atrasados = op.atrasados ?? null;
+    this.conferencias = op.conferencias ?? null;
     this.enviar = op.enviar ?? null;
     this.appUrl = op.appUrl ?? '';
   }
@@ -120,6 +124,10 @@ export class Rotina {
       if (this.atrasados) {
         const buscar = this.atrasados;
         await fazer('cobranca', async () => `${await fluxo.tarefasDeCobranca(await buscar())} cobrança(s) nova(s)`);
+      }
+      if (this.conferencias) {
+        const buscar = this.conferencias;
+        await fazer('conferencia', async () => `${await fluxo.tarefasDeConferencia(await buscar())} conferência(s) nova(s)`);
       }
       if (this.enviar) await fazer('email', () => this.enviarResumo());
     } finally {

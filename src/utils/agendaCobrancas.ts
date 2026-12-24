@@ -18,6 +18,7 @@ import type {
   ClientCase,
   Installment,
 } from '../types/honorarios.ts';
+import { dataDeCobranca } from './honorariosLogic.ts';
 import {
   normalizeText,
   parseBRLAmountStrict,
@@ -87,8 +88,11 @@ export type CodigoAlertaAgenda =
   | 'PARCELA_DIVERGENTE'
   | 'PAGO_SO_NA_AGENDA'
   | 'PARCELA_JA_PAGA'
+  | 'AGUARDANDO_BAIXA'
   | 'SEM_PARCELA'
+  | 'DATA_ANTIGA'
   | 'CLIENTE_CANCELADA'
+  | 'FORA_DA_COBRANCA'
   | 'SO_NO_DRIVE'
   | 'NAO_CONSTA'
   | 'AMBIGUO'
@@ -367,7 +371,7 @@ function palavras(texto: string): string[] {
 }
 
 /** Nome de pessoa reduzido ao que identifica: sem acento, caixa e conectivo. */
-function tokensNome(nome: string): string[] {
+export function tokensNome(nome: string): string[] {
   return palavras(nome.replace(/\([^)]*\)/g, ' ')).filter(
     (t) => !CONECTIVOS.has(t) && !/^\d+$/.test(t)
   ).map((t) => (t === 'jr' ? 'junior' : t));
@@ -798,7 +802,7 @@ export function conciliarAgenda(entrada: {
       cpf: cpf.length === 11 ? cpf : undefined,
     };
   });
-  // 2º Drive
+  // 3º Drive
   const doDrive: Array<Cadastro<AppsScriptDriveEtapaRow>> = (
     entrada.driveEtapas ?? []
   ).map((d) => ({
@@ -806,7 +810,7 @@ export function conciliarAgenda(entrada: {
     tokens: tokensNome(nomeDaPasta(String(d.nomePasta ?? ''))),
   }));
 
-  // 3º Calendar
+  // 4º Calendar
   const eventos: EventoConciliado[] = entrada.eventos
     .flatMap((e, i) => separarCobrancasDoEvento(normalizarEventoAgenda(e, i)))
     .map((e) => ({
@@ -870,6 +874,12 @@ export function conciliarAgenda(entrada: {
     mensagem: string,
     severidade: AlertaAgenda['severidade'] = 'warning'
   ) => evento.alertas.push({ codigo, severidade, mensagem });
+  const alertarForaDaCobranca = (evento: EventoConciliado, cliente: ClientCase) =>
+    alertar(
+      evento,
+      'FORA_DA_COBRANCA',
+      `${rotulo(evento)}: ${cliente.fullName} está fora da cobrança (${cliente.foraDaCobranca}). Retire a cobrança futura da agenda.`
+    );
   const rotulo = (e: EventoConciliado) =>
     `Evento "${e.titulo || 'sem título'}" (${dataBR(e.dataISO)})${
       e.linhaDoGrupo === undefined
@@ -906,14 +916,14 @@ export function conciliarAgenda(entrada: {
       let candidatos = achado.achados.map((a) => a.item);
       if (candidatos.length > 1) {
         const comData = candidatos.filter((c) =>
-          c.installments.some((p) => p.dueDate === evento.dataISO)
+          c.installments.some((p) => naData(evento, p))
         );
         if (comData.length > 0) candidatos = comData;
         if (candidatos.length > 1) {
           const comDetalhe = candidatos.filter((c) =>
             c.installments.some(
               (p) =>
-                p.dueDate === evento.dataISO &&
+                naData(evento, p) &&
                 (valorBate(evento, p) === true ||
                   p.installmentNumber === evento.parcelaNumero)
             )
@@ -1026,6 +1036,8 @@ export function conciliarAgenda(entrada: {
       : [...cliente.installments].sort(
           (a, b) =>
             Number(Boolean(a.paidDate)) - Number(Boolean(b.paidDate)) ||
+            // Na mesma data, o evento é antes da parcela que vence nela.
+            Number(foiRealinhada(a)) - Number(foiRealinhada(b)) ||
             compararTexto(a.dueDate, b.dueDate) ||
             a.installmentNumber - b.installmentNumber ||
             compararTexto(a.id, b.id)
@@ -1047,8 +1059,7 @@ export function conciliarAgenda(entrada: {
           if (!regra(evento, parcela)) continue;
           if (
             !melhor ||
-            distanciaDias(evento.dataISO!, parcela.dueDate) <
-              distanciaDias(melhor.evento.dataISO!, parcela.dueDate)
+            distancia(evento, parcela) < distancia(melhor.evento, parcela)
           ) {
             melhor = candidato;
           }
@@ -1063,7 +1074,7 @@ export function conciliarAgenda(entrada: {
           // Gravar no evento do dia apagaria a cobrança das outras clientes.
           melhor.evento.linhaDoGrupo === undefined &&
           melhor.evento.id &&
-          melhor.evento.dataISO === parcela.dueDate
+          melhor.evento.dataISO === dataDeCobranca(parcela)
         ) {
           vinculosSeguros[chaveParcela(cliente.id, parcela.id)] = melhor.evento.id;
         }
@@ -1071,31 +1082,47 @@ export function conciliarAgenda(entrada: {
     };
 
     const mesmaData = (e: EventoConciliado, p: Installment) =>
-      e.dataISO === p.dueDate;
+      e.dataISO === dataDeCobranca(p);
     const mesmoNumero = (e: EventoConciliado, p: Installment) =>
       e.parcelaNumero === p.installmentNumber;
     casar((e, p) => Boolean(p.calendarEventId) && e.id === p.calendarEventId);
     casar((e, p) => mesmaData(e, p) && mesmoNumero(e, p));
     casar((e, p) => mesmaData(e, p) && valorBate(e, p) === true);
     casar(mesmaData, true);
+    casar(naData);
     casar(
       (e, p) =>
         mesmoNumero(e, p) &&
-        distanciaDias(e.dataISO!, p.dueDate) <= MAX_DIAS_MESMA_PARCELA
+        distancia(e, p) <= MAX_DIAS_MESMA_PARCELA
     );
     casar(
       (e, p) =>
         e.parcelaNumero === undefined &&
-        distanciaDias(e.dataISO!, p.dueDate) <= MAX_DIAS_PROXIMIDADE
+        distancia(e, p) <= MAX_DIAS_PROXIMIDADE
     );
 
     for (const [parcela, evento] of eventoDaParcela) {
       const ref = `${cliente.fullName}, parcela ${parcela.installmentNumber}/${parcela.totalInstallments}`;
-      if (evento.dataISO !== parcela.dueDate) {
+      const cobrancaFutura = !evento.marcadoPago && evento.dataISO! >= hoje;
+      if (cobrancaFutura && !parcela.paidDate && cliente.foraDaCobranca) {
+        alertarForaDaCobranca(evento, cliente);
+      }
+      if (cobrancaFutura && !parcela.paidDate && parcela.excecao?.tipo === 'aguardando_baixa') {
+        alertar(
+          evento,
+          'AGUARDANDO_BAIXA',
+          `${ref}: paga em ${dataBR(parcela.excecao.pagaEm)} no controle, mas o evento de cobrança de ${dataBR(evento.dataISO)} continua aberto. Não cobrar.`
+        );
+      }
+      if (evento.dataISO !== dataDeCobranca(parcela)) {
         alertar(
           evento,
           'DATA_DIVERGENTE',
-          `${ref}: vence em ${dataBR(parcela.dueDate)} na planilha, mas o evento está em ${dataBR(evento.dataISO)}.`
+          `${ref}: ${
+            foiRealinhada(parcela)
+              ? `realinhada para ${dataBR(dataDeCobranca(parcela))}`
+              : `vence em ${dataBR(parcela.dueDate)} na planilha`
+          }, mas o evento está em ${dataBR(evento.dataISO)}.`
         );
       }
       if (valorBate(evento, parcela) === false) {
@@ -1115,7 +1142,11 @@ export function conciliarAgenda(entrada: {
           `${ref}: o evento de ${dataBR(evento.dataISO)} indica parcela ${evento.parcelaNumero}${evento.parcelaTotal ? `/${evento.parcelaTotal}` : ''}.`
         );
       }
-      if (evento.marcadoPago && !parcela.paidDate) {
+      if (
+        evento.marcadoPago &&
+        !parcela.paidDate &&
+        parcela.excecao?.tipo !== 'aguardando_baixa'
+      ) {
         alertar(
           evento,
           'PAGO_SO_NA_AGENDA',
@@ -1155,6 +1186,22 @@ export function conciliarAgenda(entrada: {
         );
         continue;
       }
+      if (cliente.foraDaCobranca && !evento.marcadoPago && evento.dataISO! >= hoje) {
+        alertarForaDaCobranca(evento, cliente);
+        continue;
+      }
+      const antiga = parcelas.find(
+        (p) => foiRealinhada(p) && p.dueDate === evento.dataISO
+      );
+      if (antiga) {
+        alertar(
+          evento,
+          'DATA_ANTIGA',
+          `${rotulo(evento)}: ${cliente.fullName}, parcela ${antiga.installmentNumber}/${antiga.totalInstallments}, foi realinhada para ${dataBR(dataDeCobranca(antiga))}. Este evento ficou na data antiga.`,
+          evento.dataISO! >= hoje ? 'warning' : 'info'
+        );
+        continue;
+      }
       const repetido = parcelas.some(
         (p) => p.dueDate === evento.dataISO && eventoDaParcela.has(p)
       );
@@ -1175,17 +1222,19 @@ export function conciliarAgenda(entrada: {
 
     for (const parcela of parcelas) {
       if (parcela.paidDate) continue;
+      if (parcela.excecao && parcela.excecao.tipo !== 'realinhada') continue;
+      const cobrarEm = dataDeCobranca(parcela);
       const evento = eventoDaParcela.get(parcela);
       const foraDoPeriodo =
-        (leitura.de && parcela.dueDate < leitura.de) ||
-        (leitura.ate && parcela.dueDate > leitura.ate);
+        (leitura.de && cobrarEm < leitura.de) ||
+        (leitura.ate && cobrarEm > leitura.ate);
       parcelasPendentes.push({
         clienteId: cliente.id,
         clienteNome: cliente.fullName,
         parcelaId: parcela.id,
         numero: parcela.installmentNumber,
         total: parcela.totalInstallments,
-        vencimento: parcela.dueDate,
+        vencimento: cobrarEm,
         eventoChave: evento?.chave,
         situacao:
           // Evento recém-criado pelo próprio Flow ainda não voltou na leitura.
@@ -1243,6 +1292,19 @@ export function conciliarAgenda(entrada: {
     vinculosSeguros,
   };
 }
+
+const foiRealinhada = (p: Installment) =>
+  !p.paidDate && p.excecao?.tipo === 'realinhada';
+
+/** O evento está na data acordada ou no vencimento do contrato. */
+const naData = (e: EventoAgenda, p: Installment) =>
+  e.dataISO === dataDeCobranca(p) || e.dataISO === p.dueDate;
+
+const distancia = (e: EventoAgenda, p: Installment) =>
+  Math.min(
+    distanciaDias(e.dataISO!, dataDeCobranca(p)),
+    distanciaDias(e.dataISO!, p.dueDate)
+  );
 
 /** true = bate; false = diverge; undefined = o evento não informa valor. */
 function valorBate(evento: EventoAgenda, parcela: Installment): boolean | undefined {
@@ -1302,6 +1364,7 @@ const ALERTAS_DE_CASAMENTO = new Set<CodigoAlertaAgenda>([
   'PARCELA_DIVERGENTE',
   'PAGO_SO_NA_AGENDA',
   'PARCELA_JA_PAGA',
+  'AGUARDANDO_BAIXA',
 ]);
 
 export interface GruposAuditoriaAgenda {

@@ -1,3 +1,5 @@
+import { dataDeCobranca, descreverExcecao } from '../utils/honorariosLogic';
+import { ControlePanel } from './ControlePanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -660,6 +662,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
+      {healthReport && (
+        <ControlePanel auditoria={healthReport.controle} />
+      )}
+
       {/* 6 KPI Cards */}
       <section aria-label="Indicadores principais">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -980,7 +986,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Nenhuma pendência para hoje
               </p>
               <p className="mt-1 text-xs text-ink/65">
-                Todas as parcelas vencidas até hoje já foram quitadas.
+                Nenhuma parcela a cobrar até hoje.
               </p>
             </div>
           ) : (
@@ -1008,7 +1014,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <p className="text-xs text-ink/65 tabular-nums">
                         Parcela {item.installmentNumber}/
                         {item.totalInstallments} · Vencimento{' '}
-                        {formatDateBR(item.dueDate)} ·{' '}
+                        {formatDateBR(dataDeCobranca(item))} ·{' '}
                         <strong className="font-semibold text-ink">
                           {formatCurrencyBRL(getInstallmentDisplayAmount(item))}
                         </strong>
@@ -1018,6 +1024,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </span>
                         )}
                       </p>
+                      {descreverExcecao(item) && (
+                        <p className="text-[11px] text-ink/70">{descreverExcecao(item)}</p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">

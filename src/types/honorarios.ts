@@ -1,3 +1,5 @@
+import type { ControleBruto } from '../utils/controleCobrancas.ts';
+
 export type DriveStage =
   | '01- Etapa Luis'
   | '02- Etapa Carlos'
@@ -25,7 +27,21 @@ export const PAYMENT_MODALITIES: PaymentModality[] = [
   'Êxito 30%',
 ];
 
-export type InstallmentStatus = 'Em dia' | 'Atrasada' | 'Paga';
+export type InstallmentStatus =
+  | 'Em dia'
+  | 'Atrasada'
+  | 'Paga'
+  | 'Aguardando baixa'
+  | 'Fora da cobrança';
+
+/**
+ * Exceção da planilha de controle. Muda só a cobrança: valor, vencimento e
+ * baixa da planilha oficial ficam intactos.
+ */
+export type ExcecaoCobranca =
+  | { tipo: 'realinhada'; dataAcordada: string; aproximada?: boolean }
+  | { tipo: 'aguardando_baixa'; pagaEm: string }
+  | { tipo: 'fora_da_cobranca'; motivo: string };
 
 export interface Installment {
   id: string;
@@ -36,7 +52,9 @@ export interface Installment {
   amount: number;
   receivedAmount?: number;
   remainingAmount?: number;
+  /** Vencimento da planilha oficial. Para cobrar, use dataDeCobranca(). */
   dueDate: string; // YYYY-MM-DD
+  excecao?: ExcecaoCobranca;
   paidDate?: string; // YYYY-MM-DD
   lastPaymentDate?: string; // YYYY-MM-DD (also tracks partial payments)
   isDateConfirmed?: boolean;
@@ -72,6 +90,10 @@ export interface ClientCase {
   unlinkedCredit?: number;
   sheetStatus?: string;
   isCanceled?: boolean;
+  /** Protesto, arquivada ou desistência, conforme a planilha de controle. */
+  foraDaCobranca?: string;
+  /** Contrato ou ação a conferir pela equipe. Não suspende a cobrança. */
+  emConferencia?: boolean;
   notes?: string;
   installments: Installment[];
 }
@@ -125,7 +147,7 @@ export interface ClientTotals {
   totalContratado: number;
   totalPago: number;
   saldoRestante: number;
-  situacao: 'Em dia' | 'Com atraso' | 'Quitado' | 'Aguardando êxito' | 'Cancelado';
+  situacao: 'Em dia' | 'Com atraso' | 'Quitado' | 'Aguardando êxito' | 'Cancelado' | 'Fora da cobrança';
   paidCount: number;
   totalInstallmentsCount: number;
 }
@@ -343,6 +365,8 @@ export interface AppsScriptPayload {
   driveLeitura?: DriveLeitura;
   versaoContrato?: string;
   geradoEm?: string;
+  /** Preenchido só pelo servidor. */
+  controleCobrancas?: ControleBruto;
 }
 
 export interface AppsScriptSyncResult {

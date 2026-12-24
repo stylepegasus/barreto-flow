@@ -1,3 +1,4 @@
+import { descreverExcecao, podeCobrar } from '../utils/honorariosLogic';
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
@@ -357,7 +358,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               <CalendarClock className="h-3.5 w-3.5 text-ink/65" />
                               Alterar Data
                             </button>
-                            <button
+                            {podeCobrar(item.status) && <button
                               type="button"
                               onClick={() => onOpenWhatsApp(item)}
                               aria-label={`Enviar lembrete no WhatsApp para ${item.clientName}`}
@@ -366,11 +367,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             >
                               <MessageCircle className="h-3.5 w-3.5 text-gold-ink" />
                               WhatsApp
-                            </button>
+                            </button>}
                           </div>
                         )}
 
-                        {isOverdue && (
+                        {descreverExcecao(item) && (
+                          <p className="mt-2 text-[11px] text-ink/70 tabular-nums">
+                            {descreverExcecao(item)}
+                          </p>
+                        )}
+                        {isOverdue && !item.excecao && (
                           <p className="mt-2 flex items-center gap-1.5 text-[11px] text-red-700 tabular-nums">
                             <AlertCircle className="h-3 w-3 shrink-0" />
                             Vencimento original: {formatDateBR(item.dueDate)}

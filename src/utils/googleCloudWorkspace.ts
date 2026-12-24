@@ -10,6 +10,7 @@
  * the hardened Google Apps Script v2.1 endpoint without interrupting the office panel.
  */
 
+import { lerPlanilhaDeControle, type ControleBruto } from './controleCobrancas.ts';
 import type {
   AgendaLeitura,
   AppsScriptCalendarEventRow,
@@ -65,6 +66,8 @@ export interface GoogleCloudNativeConfig {
   spreadsheetId: string;
   driveRootFolderId: string;
   calendarId: string;
+  /** Planilha "Honorários - Controle Paulo e Bambu". Só no servidor. */
+  controleSheetId: string;
   enabled: boolean;
 }
 
@@ -75,6 +78,7 @@ export function resolveGoogleCloudNativeConfig(
   const driveRootFolderId = String(env.GOOGLE_DRIVE_ROOT_FOLDER_ID ?? '').trim();
   // "primary" seria a agenda (vazia) da própria conta de serviço: não vale.
   const calendarIdBruto = String(env.GOOGLE_CALENDAR_ID ?? '').trim();
+  const controleSheetId = String(env.CONTROLE_PAULO_BAMBU_SHEET_ID ?? '').trim();
   const calendarId =
     calendarIdBruto.toLowerCase() === 'primary' ? '' : calendarIdBruto;
   const disabledFlag =
@@ -86,6 +90,7 @@ export function resolveGoogleCloudNativeConfig(
     spreadsheetId,
     driveRootFolderId,
     calendarId,
+    controleSheetId,
     enabled: !disabledFlag && Boolean(spreadsheetId),
   };
 }
@@ -102,6 +107,20 @@ async function fetchWithTimeout(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 2º Controle Paulo e Bambu. Nunca lança: a falha vai na própria leitura. */
+export async function lerControleNoServidor(
+  spreadsheetId: string,
+  accessTokenOverride?: string
+): Promise<ControleBruto> {
+  return lerPlanilhaDeControle({
+    spreadsheetId,
+    accessToken: spreadsheetId
+      ? await getGoogleCloudWorkspaceAccessToken(accessTokenOverride).catch(() => null)
+      : null,
+    buscar: (url, init) => fetchWithTimeout(url, init, GOOGLE_API_TIMEOUT_MS),
+  });
 }
 
 export async function getCloudRunServiceAccountEmail(): Promise<string | null> {
@@ -391,6 +410,7 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
   spreadsheetId: string;
   driveRootFolderId?: string;
   calendarId?: string;
+  controleSheetId?: string;
   todayISO?: string;
   accessTokenOverride?: string;
 }): Promise<{
@@ -415,7 +435,13 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
     todayISO: options.todayISO,
   });
 
-  // 2º Drive: a falha é informada, não vira "pasta inexistente".
+  // 2º Controle: exceções da cobrança. A falha é informada e não para a leitura.
+  const controleCobrancas = await lerControleNoServidor(
+    options.controleSheetId ?? '',
+    token
+  );
+
+  // 3º Drive: a falha é informada, não vira "pasta inexistente".
   let driveEtapas: AppsScriptDriveEtapaRow[] = [];
   let driveLeitura: DriveLeitura = {
     status: 'nao_configurado',
@@ -445,7 +471,7 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
     }
   }
 
-  // 3º Calendar: período definido pelos vencimentos em aberto da planilha.
+  // 4º Calendar: período definido pelos vencimentos em aberto da planilha.
   const periodoAgenda = calcularPeriodoAgenda(
     (planilha.parcelas ?? [])
       .filter((p) => Number(p.faltaReceber ?? 0) > 0)
@@ -476,6 +502,7 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
   return {
     payload: {
       ...planilha,
+      controleCobrancas,
       driveEtapas,
       driveLeitura,
       eventosAgenda: agenda.eventos,

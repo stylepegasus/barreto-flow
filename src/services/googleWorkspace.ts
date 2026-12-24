@@ -1,3 +1,5 @@
+import type { ControleLeitura } from '../utils/controleCobrancas.ts';
+import { dataDeCobranca } from '../utils/honorariosLogic.ts';
 import type {
   AgendaLeitura,
   AppsScriptSyncResult,
@@ -69,12 +71,14 @@ export interface WorkspaceRuntimeStatus {
   driveFilesCount: number;
   calendarEventsCount: number;
   calendarRead?: AgendaLeitura | null;
+  controleRead?: ControleLeitura | null;
   integrations: {
     googleCloudNative: {
       configured: boolean;
       active: boolean;
       spreadsheetIdConfigured: boolean;
       calendarConfigured?: boolean;
+      controleConfigured?: boolean;
       calendarId?: string | null;
       driveRootFolderConfigured: boolean;
       serviceAccountEmail: string | null;
@@ -1145,7 +1149,7 @@ export async function executeAtomicInstallmentPayment(params: {
   const calendarPayload = {
     summary: `[PAGO] Cobrança Honorários — ${params.client.fullName}`,
     description: `Parcela ${params.installment.installmentNumber}/${params.installment.totalInstallments} quitada em ${params.paidDateISO} · R$ ${params.installment.amount.toFixed(2).replace('.', ',')}`,
-    dateISO: params.installment.dueDate,
+    dateISO: dataDeCobranca(params.installment),
     eventId: params.installment.calendarEventId,
   };
 

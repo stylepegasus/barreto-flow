@@ -101,7 +101,28 @@ O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspac
 - **Login** pede só a identidade; Sheets, Drive e Agenda são pedidos apenas na conexão manual.
 - **Identidade visual** do Brand Kit, com tema escuro (padrão) e claro.
 
-### 2026-12-23 — Conciliação da agenda: 1º Planilha, 2º Drive, 3º Calendar
+### 2026-12-24 — Planilha "Honorários - Controle Paulo e Bambu"
+- **Ordem de leitura:** 1º planilha oficial, 2º controle, 3º Drive, 4º Calendar.
+- **Regra:** o controle muda só a cobrança. Valor, vencimento contratual, baixa e totais a receber continuam sendo os da oficial. Nada é gravado em nenhuma planilha. Motor em `src/utils/controleCobrancas.ts`.
+- **Configuração:** `CONTROLE_PAULO_BAMBU_SHEET_ID` só no servidor, e a planilha compartilhada como Leitor com a conta de serviço do Cloud Run. É lida assim também quando a oficial vem pelo Apps Script. A conexão manual do navegador não lê o controle e avisa.
+
+  | Aba | Efeito |
+  |---|---|
+  | `Realinhados e pagos`, Realinhada | parcelas em aberto que vencem antes do acordo passam a ser cobradas na nova data. Passou a nova data sem pagamento: atraso. Só o mês: mantém o dia do contrato. Só o dia: próximo dia igual depois de cada vencimento. Nos dois casos a tela pede confirmação |
+  | `Realinhados e pagos`, Paga/Pago com data | se a oficial já tem recebimento a até 5 dias, nada muda. Se não tem, a parcela fica "Aguardando baixa" e sai da cobrança. Sem data de pagamento, a cobrança continua e há alerta |
+  | `Protesto`, ou `Desistiu` em qualquer aba | sai da fila. Cobrança futura na agenda vira alerta. O saldo continua nos totais |
+  | `Atrasos` com "Sem ação no painel" ou "Conferir contrato" | conferência da equipe. A cobrança continua |
+  | `Contratos novos` | alerta se a cliente não estiver na oficial. Nunca cria cadastro |
+  | `Lista objetiva` | só é comparada com `Atrasos` |
+
+- **Precedência:** fora da cobrança, depois paga, depois realinhada.
+- **Nome:** só nome igual é aplicado (acento, caixa e partículas não contam). Parecido, ambíguo ou ausente vira alerta. Corrija na planilha.
+- **Data:** escreva uma única data de cobrança por linha, no formato dd/mm/aaaa. Duas datas possíveis: o sistema não escolhe.
+- **Falha:** o Dashboard abre com a oficial e mostra o aviso de conferir o controle antes de cobrar.
+- **Tarefas:** com o painel ligado e `COBRANCA_TAREFAS=true`, a rotina diária cria a conferência para os responsáveis por contratos (Luis) e minutas (Carlos), uma por cliente e mês, sem valor nem parcela. Desligadas por padrão.
+- **Conferência:** `GET /api/workspace/status` traz `controleRead`. Os registros levam só contagens.
+
+### 2026-12-23 — Conciliação da agenda: Planilha, Drive e Calendar
 - **Regra:** a planilha manda. O Calendar nunca altera valor, vencimento nem baixa. Nada grava em planilha, Drive ou agenda.
 - **Motor único:** `src/utils/agendaCobrancas.ts` normaliza o evento (nome, data e hora de São Paulo, valor, parcela) e o cruza com planilha e Drive. Cada evento lido termina em uma única situação; cada evento cobre no máximo uma parcela.
 - **Evento com a lista do dia:** o escritório reúne as cobranças do dia em um evento, com uma cliente por linha na descrição: `• Nome — R$ 200,00 (Parcela 2/10 | Boleto) — PAGA`. Cada linha é conferida como uma cobrança própria, pelo "Vencimento" escrito na descrição (o evento pode estar no dia útil seguinte). Linhas de atualização (`↳`) não mudam a situação: só conta o "PAGA" da própria linha. Linha que não identifica cliente da planilha aparece como alerta.

@@ -14,7 +14,7 @@ interface AgendaAuditPanelProps {
   todayISO: string;
 }
 
-function Grupo({
+export function Grupo({
   id,
   titulo,
   explicacao,
@@ -62,7 +62,7 @@ function Grupo({
   );
 }
 
-/** Conciliação Planilha → Drive → Calendar, com cada tipo de achado separado. */
+/** Conciliação Planilha → Controle → Drive → Calendar, com cada tipo de achado separado. */
 export function AgendaAuditPanel({ auditoria, todayISO }: AgendaAuditPanelProps) {
   const grupos = useMemo(
     () => agruparAuditoriaAgenda(auditoria, todayISO),
@@ -77,7 +77,7 @@ export function AgendaAuditPanel({ auditoria, todayISO }: AgendaAuditPanelProps)
     <div data-testid="agenda-audit-panel" className="space-y-3">
       <p className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
         <CalendarDays className="h-3.5 w-3.5 shrink-0 text-gold-ink" />
-        Agenda de cobranças: Planilha → Drive → Calendar
+        Agenda de cobranças: Planilha → Controle → Drive → Calendar
       </p>
       {grupos.naoConferida && (
         <div

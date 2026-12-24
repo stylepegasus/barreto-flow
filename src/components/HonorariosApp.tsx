@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { dataDeCobranca } from '../utils/honorariosLogic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw, X } from 'lucide-react';
 import {
@@ -1431,7 +1432,7 @@ export default function HonorariosApp({
             installmentNumber: focusedInstallmentItem.installmentNumber,
             totalInstallments: focusedInstallmentItem.totalInstallments,
             amount: focusedInstallmentItem.amount,
-            dueDate: focusedInstallmentItem.dueDate,
+            dueDate: dataDeCobranca(focusedInstallmentItem),
             status: focusedInstallmentItem.status,
           }
         : null,

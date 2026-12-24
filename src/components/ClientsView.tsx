@@ -1,3 +1,4 @@
+import { dataDeCobranca, descreverExcecao } from '../utils/honorariosLogic';
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -967,7 +968,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                     {inst.totalInstallments}
                                   </td>
                                   <td className="py-2.5 pr-4 text-ink/80 tabular-nums">
-                                    <span>{formatDateBR(inst.dueDate)}</span>
+                                    <span>{formatDateBR(dataDeCobranca(inst))}</span>
+                                    {descreverExcecao(inst) && (
+                                      <span className="block text-[10px] text-ink/65">
+                                        {descreverExcecao(inst)}
+                                      </span>
+                                    )}
                                     {missingCalendarInstallmentIds.has(
                                       inst.id
                                     ) && (

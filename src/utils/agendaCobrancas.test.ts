@@ -462,7 +462,7 @@ test('mapeador e Dona recebem a conciliação, sem CPF e com aviso de agenda nã
   const contexto = buildPortfolioContextSummary(lido.clients, lido.calendarEvents, HOJE, {
     healthReport: lido.healthReport,
   });
-  assert.match(contexto, /1º PLANILHA → 2º DRIVE → 3º CALENDAR/);
+  assert.match(contexto, /1º PLANILHA → 2º CONTROLE → 3º DRIVE → 4º CALENDAR/);
   assert.match(contexto, /EVENTOS SEM CASAMENTO \(1\):\n- \[NAO_CONSTA\].*Helena Quintela/);
   assert.match(contexto, /PARCELAS PENDENTES SEM EVENTO \(1\):\n- Mariana Prado \| Parcela 2\/2 \| Venc: 10\/02\/2027/);
   assert.match(contexto, /Início: 10\/01\/2027 13:30/);

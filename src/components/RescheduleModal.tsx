@@ -1,3 +1,4 @@
+import { dataDeCobranca } from '../utils/honorariosLogic';
 import React, { useEffect, useState } from 'react';
 import { CalendarClock, X } from 'lucide-react';
 import { InstallmentWithStatus } from '../types/honorarios';
@@ -23,7 +24,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
 
   useEffect(() => {
     if (item) {
-      setNewDate(item.dueDate);
+      setNewDate(dataDeCobranca(item));
       setError('');
     }
   }, [item]);
@@ -75,7 +76,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
             <div className="flex items-center justify-between">
               <span>Vencimento atual:</span>
               <span className="font-semibold text-ink tabular-nums">
-                {formatDateBR(item.dueDate)}
+                {formatDateBR(dataDeCobranca(item))}
               </span>
             </div>
             <div className="mt-1.5 flex items-center justify-between">

@@ -1,4 +1,5 @@
 /** Monta o painel a partir das variáveis de ambiente. Cada integração nasce desligada. */
+import type { ItemConferencia } from '../utils/controleCobrancas.ts';
 import { OAuth2Client } from 'google-auth-library';
 import { EQUIPE_INICIAL } from '../flow/dominio.ts';
 import { ArmazemFirestore, ArmazemMemoria, type Armazem } from './armazem.ts';
@@ -37,6 +38,7 @@ export async function criarPainel(op: {
   projectId: string;
   log?: Log;
   atrasados?: () => Promise<{ clienteId: string; cliente: string; resumo: string }[]>;
+  conferencias?: () => Promise<ItemConferencia[]>;
 }): Promise<Painel | null> {
   const env = op.env ?? process.env;
   const demo = demoPermitida(env);
@@ -65,6 +67,7 @@ export async function criarPainel(op: {
     fonte: demo ? null : criarFonteDJEN(env),
     classificar: demo ? null : criarClassificador(env),
     atrasados: env.COBRANCA_TAREFAS === 'true' ? op.atrasados : null,
+    conferencias: env.COBRANCA_TAREFAS === 'true' ? op.conferencias : null,
     enviar: env.EMAIL_RESUMO === 'true' && env.DRIVE_OAUTH_REFRESH_TOKEN ? criarEnvioGmail(criarObtentorDeToken(env)) : null,
     appUrl: env.APP_URL?.trim(),
   });

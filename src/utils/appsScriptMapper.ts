@@ -35,6 +35,7 @@ import {
   resolverLeituraAgenda,
   type AuditoriaAgenda,
 } from './agendaCobrancas.ts';
+import { aplicarControleCobrancas, type AuditoriaControle } from './controleCobrancas.ts';
 
 export type SyncWarningCode =
   | 'CORRUPTED_SHEET_ROW'
@@ -93,6 +94,8 @@ export interface PortfolioHealthReport {
   healthByClientId: Record<string, ClientTriangulationHealth>;
   /** Conciliação evento a evento. Ausente só em cache de versão anterior. */
   calendarAudit?: AuditoriaAgenda;
+  /** Exceções da planilha de controle. */
+  controle?: AuditoriaControle;
   /** Preenchido quando o Drive não pôde ser lido nesta sincronização. */
   driveUnavailable?: string;
 }
@@ -353,6 +356,7 @@ export function runPortfolioHealthCheck(
   options: {
     agendaLeitura?: AgendaLeitura;
     driveLeitura?: DriveLeitura;
+    controle?: AuditoriaControle;
     todayISO?: string;
   } = {}
 ): PortfolioHealthReport {
@@ -530,6 +534,7 @@ export function runPortfolioHealthCheck(
     healthByClientId,
     calendarAudit,
     driveUnavailable,
+    controle: options.controle,
   };
 }
 
@@ -1316,20 +1321,29 @@ export function mapAppsScriptPayload(
   }
 
   // Triangulation Health Check (Sheets SSOT <-> Drive <-> Calendar)
+  // 2º Controle: muda a cobrança, nunca o valor nem o vencimento da oficial.
+  const { clientes: comControle, auditoria: controle } = aplicarControleCobrancas({
+    clientes: baseClients,
+    pagamentos: normalizedPayments,
+    controle: payload.controleCobrancas,
+    hojeISO: _fallbackTodayISO,
+  });
+
   const healthReport = runPortfolioHealthCheck(
-    baseClients,
+    comControle,
     normalizedDriveEtapas,
     rawEventosAgenda,
     parseIssues,
     {
       agendaLeitura: resolverLeituraAgenda(payload),
       driveLeitura: payload.driveLeitura,
+      controle,
       todayISO: _fallbackTodayISO,
     }
   );
   const vinculos = healthReport.calendarAudit?.vinculosSeguros ?? {};
 
-  const clients: EnrichedClientCase[] = baseClients.map((client) => ({
+  const clients: EnrichedClientCase[] = comControle.map((client) => ({
     ...client,
     installments: client.installments.map((inst) => ({
       ...inst,

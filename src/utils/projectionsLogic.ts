@@ -86,7 +86,13 @@ export function computePortfolioBaseline(
 
   const allInstallments = flattenInstallments(activeClients, todayISO);
   const dueUpToToday = allInstallments.filter((i) => i.dueDate <= todayISO);
-  const overdueCount = dueUpToToday.filter((i) => i.status === 'Atrasada').length;
+  // Protesto e acordo não apagam o atraso do contrato; pagamento sem baixa, sim.
+  const overdueCount = dueUpToToday.filter(
+    (i) =>
+      i.dueDate < todayISO &&
+      i.status !== 'Paga' &&
+      i.status !== 'Aguardando baixa'
+  ).length;
 
   const observedDefaultPct =
     dueUpToToday.length > 0

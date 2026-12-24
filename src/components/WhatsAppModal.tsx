@@ -1,3 +1,4 @@
+import { dataDeCobranca } from '../utils/honorariosLogic';
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -40,7 +41,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
           item.installmentNumber,
           item.totalInstallments,
           effectiveAmount,
-          item.dueDate,
+          dataDeCobranca(item),
           item.status === 'Atrasada'
         )
       );
@@ -90,7 +91,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
               {item.clientName} · Parcela {item.installmentNumber}/
               {item.totalInstallments} · {formatCurrencyBRL(effectiveAmount)}
               {isPartial ? ` (saldo parcial de ${formatCurrencyBRL(item.amount)})` : ''}{' '}
-              · Venc. {formatDateBR(item.dueDate)}
+              · Venc. {formatDateBR(dataDeCobranca(item))}
             </p>
           </div>
           <button

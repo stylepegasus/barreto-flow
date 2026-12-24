@@ -45,10 +45,11 @@ import {
 import {
   fetchDriveFileFromGoogleCloudAPI,
   fetchWorkspaceFromGoogleCloudAPIs,
+  lerControleNoServidor,
   getCloudRunServiceAccountEmail,
   resolveGoogleCloudNativeConfig,
 } from './src/utils/googleCloudWorkspace.ts';
-import { computeInstallmentStatus, getTodayISO } from './src/utils/honorariosLogic.ts';
+import { computeInstallmentStatus, dataDeCobranca, getTodayISO } from './src/utils/honorariosLogic.ts';
 import { normalizeText } from './src/utils/sheetArchitecture.ts';
 import { permissoesDe, pode, type Permissao, type Usuario } from './src/flow/dominio.ts';
 import { criarVerificadorDeAcesso } from './src/server/acesso.ts';
@@ -554,11 +555,17 @@ async function fetchAppsScriptWithRetry(
 /** Só contagens: título de evento e nome de cliente não vão para o log. */
 function resumoAgendaParaLog(data: EnrichedAppsScriptSyncResult) {
   const agenda = data.healthReport.calendarAudit;
+  const controle = data.healthReport.controle;
   return {
     agendaLeitura: agenda?.leitura.status,
     eventosAgenda: data.summary.eventosAgendaCount,
     eventosSemCorrespondencia: agenda?.totais.semCorrespondencia,
     parcelasSemEvento: agenda?.totais.parcelasSemEvento,
+    controleLeitura: controle?.leitura.status,
+    controleRealinhadas: controle?.realinhadas.length,
+    controleAguardandoBaixa: controle?.aguardandoBaixa.length,
+    controleForaDaCobranca: controle?.foraDaCobranca.length,
+    controleAlertas: controle?.alertas.length,
   };
 }
 
@@ -589,6 +596,7 @@ async function fetchAndMapWorkspaceFromServer(): Promise<{
           spreadsheetId: gcpCfg.spreadsheetId,
           driveRootFolderId: gcpCfg.driveRootFolderId || undefined,
           calendarId: gcpCfg.calendarId || undefined,
+          controleSheetId: gcpCfg.controleSheetId,
           todayISO: getTodayISO(),
         });
         const payload =
@@ -650,7 +658,13 @@ async function fetchAndMapWorkspaceFromServer(): Promise<{
         appsCfg.secret,
         gcpCfg.calendarId
       );
-      const mapped = mapAppsScriptPayload(json, getTodayISO());
+      const mapped = mapAppsScriptPayload(
+        {
+          ...(json as object),
+          controleCobrancas: await lerControleNoServidor(gcpCfg.controleSheetId),
+        },
+        getTodayISO()
+      );
       storeServerWorkspaceCache(SERVER_WORKSPACE_KEY, mapped, 'apps_script_v2');
       logCloudEvent('INFO', 'WorkspaceSync', 'Sincronização via Apps Script v2.1 concluída.', {
         engine: 'apps_script_v2',
@@ -935,7 +949,7 @@ async function listarAtrasados() {
     .flatMap((c) => {
       const v = c.installments
         .filter((i) => computeInstallmentStatus(i, hoje) === 'Atrasada')
-        .map((i) => i.dueDate)
+        .map(dataDeCobranca)
         .sort();
       if (!v.length) return [];
       const desde = v[0].split('-').reverse().join('/');
@@ -944,9 +958,16 @@ async function listarAtrasados() {
     });
 }
 
+/** O que a planilha de controle manda conferir. Vai para Carlos e Luis: sem valor nem parcela. */
+async function listarConferencias() {
+  const { data } = await getOrFetchServerWorkspaceSnapshot();
+  return data.healthReport.controle?.conferencia ?? [];
+}
+
 const painel = await criarPainel({
   projectId: FIREBASE_PROJECT_ID,
   atrasados: listarAtrasados,
+  conferencias: listarConferencias,
   log: (nivel, msg, extra) => logCloudEvent(nivel, 'Painel', msg, extra),
 });
 const verificarPeloCadastro = criarVerificadorDeAcesso({
@@ -1628,6 +1649,7 @@ async function startServer() {
       driveFilesCount: cached?.data.summary.driveFilesCount ?? 0,
       calendarEventsCount: cached?.data.summary.eventosAgendaCount ?? 0,
       calendarRead: cached?.data.healthReport.calendarAudit?.leitura ?? null,
+      controleRead: cached?.data.healthReport.controle?.leitura ?? null,
       integrations: {
         googleCloudNative: {
           configured: gcpCfg.enabled,
@@ -1635,6 +1657,7 @@ async function startServer() {
           spreadsheetIdConfigured: Boolean(gcpCfg.spreadsheetId),
           driveRootFolderConfigured: Boolean(gcpCfg.driveRootFolderId),
           calendarConfigured: Boolean(gcpCfg.calendarId),
+          controleConfigured: Boolean(gcpCfg.controleSheetId),
           // Rota restrita a honorários: a conexão manual lê a mesma agenda.
           calendarId: gcpCfg.calendarId || null,
           serviceAccountEmail,

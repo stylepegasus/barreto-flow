@@ -85,14 +85,38 @@ export function addDaysISO(isoDate: string, days: number): string {
   return `${year}-${month}-${day}`;
 }
 
+type ParcelaCobranca = Pick<Installment, 'paidDate' | 'dueDate' | 'excecao'>;
+
+/** Data em que se cobra: a acordada na planilha de controle ou o vencimento. */
+export function dataDeCobranca(inst: Pick<Installment, 'dueDate' | 'excecao'>): string {
+  return inst.excecao?.tipo === 'realinhada' ? inst.excecao.dataAcordada : inst.dueDate;
+}
+
+export const podeCobrar = (status: InstallmentStatus) =>
+  status === 'Em dia' || status === 'Atrasada';
+
+/** Rótulo da exceção, para a tela e para a Dona. */
+export function descreverExcecao(inst: Pick<Installment, 'dueDate' | 'excecao' | 'paidDate'>): string | undefined {
+  if (inst.paidDate || !inst.excecao) return undefined;
+  const e = inst.excecao;
+  if (e.tipo === 'realinhada') {
+    return `Realinhada; vencimento do contrato em ${formatDateBR(inst.dueDate)}${e.aproximada ? ' (confirme a nova data)' : ''}`;
+  }
+  return e.tipo === 'aguardando_baixa'
+    ? `Paga em ${formatDateBR(e.pagaEm)}; aguardando baixa na planilha oficial`
+    : `Fora da cobrança: ${e.motivo}`;
+}
+
 export function computeInstallmentStatus(
-  installment: { paidDate?: string; dueDate: string },
+  installment: ParcelaCobranca,
   todayISO: string
 ): InstallmentStatus {
   if (installment.paidDate) {
     return 'Paga';
   }
-  if (installment.dueDate < todayISO) {
+  if (installment.excecao?.tipo === 'aguardando_baixa') return 'Aguardando baixa';
+  if (installment.excecao?.tipo === 'fora_da_cobranca') return 'Fora da cobrança';
+  if (dataDeCobranca(installment) < todayISO) {
     return 'Atrasada';
   }
   return 'Em dia';
@@ -232,12 +256,13 @@ export function calculateDashboardKPIs(
     if (remainingCents > 0) {
       saldoParcelasDatadasCents += remainingCents;
       if (item.status === 'Atrasada') {
-        if (isCurrentMonth || item.dueDate.startsWith(effectiveMonthKey)) {
+        if (isCurrentMonth || dataDeCobranca(item).startsWith(effectiveMonthKey)) {
           parcelasEmAtrasoCount += 1;
           parcelasEmAtrasoCents += remainingCents;
         }
       }
-      if (item.dueDate >= todayISO && item.dueDate <= weekEndISO) {
+      const cobrarEm = dataDeCobranca(item);
+      if (podeCobrar(item.status) && cobrarEm >= todayISO && cobrarEm <= weekEndISO) {
         vencimentosSemanaCount += 1;
         vencimentosSemanaCents += remainingCents;
       }
@@ -472,12 +497,11 @@ export function getAttentionTodayList(
 ): InstallmentWithStatus[] {
   const all = flattenInstallments(clients, todayISO);
   return all
-    .filter((item) => item.status !== 'Paga' && item.dueDate <= todayISO)
+    .filter((item) => podeCobrar(item.status) && dataDeCobranca(item) <= todayISO)
     .sort((a, b) => {
       // Overdue oldest first, then due today, then by name
-      if (a.dueDate !== b.dueDate) {
-        return a.dueDate.localeCompare(b.dueDate);
-      }
+      const porData = dataDeCobranca(a).localeCompare(dataDeCobranca(b));
+      if (porData !== 0) return porData;
       return a.clientName.localeCompare(b.clientName, 'pt-BR');
     });
 }
@@ -489,15 +513,16 @@ export function groupInstallmentsByBillingDay(
   todayISO: string
 ): BillingDaySummary[] {
   const monthPrefix = `${year}-${String(month).padStart(2, '0')}-`;
-  const all = flattenInstallments(clients, todayISO).filter((item) =>
-    item.dueDate.startsWith(monthPrefix)
+  const all = flattenInstallments(clients, todayISO).filter(
+    (item) =>
+      item.status !== 'Fora da cobrança' &&
+      dataDeCobranca(item).startsWith(monthPrefix)
   );
 
   const byDate = new Map<string, InstallmentWithStatus[]>();
   for (const item of all) {
-    const existing = byDate.get(item.dueDate) ?? [];
-    existing.push(item);
-    byDate.set(item.dueDate, existing);
+    const dia = dataDeCobranca(item);
+    byDate.set(dia, [...(byDate.get(dia) ?? []), item]);
   }
 
   const summaries: BillingDaySummary[] = [];
@@ -517,7 +542,7 @@ export function groupInstallmentsByBillingDay(
     );
     const overdueCount = items.filter((i) => i.status === 'Atrasada').length;
     const paidCount = items.filter((i) => i.status === 'Paga').length;
-    const pendingCount = items.length - paidCount;
+    const pendingCount = items.filter((i) => podeCobrar(i.status)).length;
 
     summaries.push({
       dateISO,
@@ -569,6 +594,8 @@ export function calculateClientTotals(
     situacao = 'Aguardando êxito';
   } else if (saldoRestante <= 0 && (client.installments.length > 0 || totalPago > 0)) {
     situacao = 'Quitado';
+  } else if (client.foraDaCobranca) {
+    situacao = 'Fora da cobrança';
   } else if (hasOverdue) {
     situacao = 'Com atraso';
   } else {
@@ -654,7 +681,14 @@ export function rescheduleInstallment(
   return clients.map((client) => ({
     ...client,
     installments: client.installments.map((inst) =>
-      inst.id === installmentId ? { ...inst, dueDate: newDueDateISO } : inst
+      inst.id === installmentId
+        ? {
+            ...inst,
+            dueDate: newDueDateISO,
+            // A nova data vale no lugar da acordada; protesto e baixa pendente ficam.
+            excecao: inst.excecao?.tipo === 'realinhada' ? undefined : inst.excecao,
+          }
+        : inst
     ),
   }));
 }
