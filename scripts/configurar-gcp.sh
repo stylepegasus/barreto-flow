@@ -84,7 +84,7 @@ Sem e-mail ainda:${FALTAM:- ninguém}
 Vou:
  1. ativar Firestore, Secret Manager, Scheduler, Drive e Sheets;
  2. criar o banco "$BANCO" em $LOCAL_BANCO, com proteção contra exclusão,
-    recuperação de 7 dias e cópia diária guardada por 4 semanas;
+    acesso direto negado, recuperação de 7 dias e cópia diária por 4 semanas;
  3. guardar as chaves no Secret Manager;
  4. atualizar o serviço de $REGIAO com o painel $([ "$PAINEL" = true ] && echo "LIGADO e a rotina das 7h12" || echo "desligado (para ligar: PAINEL=true)").
 Drive, publicações, Claude, e-mail e cobrança continuam desligados.
@@ -94,13 +94,14 @@ if [ "${1:-}" != "--sim" ]; then read -rp "Continuar? (s/N) " r; [[ "$r" =~ ^[sS
 
 passo "APIs"
 g services enable run.googleapis.com firestore.googleapis.com secretmanager.googleapis.com \
-  cloudscheduler.googleapis.com drive.googleapis.com sheets.googleapis.com
+  cloudscheduler.googleapis.com drive.googleapis.com sheets.googleapis.com firebaserules.googleapis.com
 
 passo "Banco"
 if [ -z "$BANCO_EM" ]; then
   g firestore databases create --database="$BANCO" --location="$LOCAL_BANCO" --edition=standard \
     --type=firestore-native --delete-protection --enable-pitr
 fi
+bash "$(dirname "$0")/regras-firestore.sh" "$PROJETO" "$BANCO"
 if [ -z "$(g firestore backups schedules list --database="$BANCO" --format='value(name)')" ]; then
   g firestore backups schedules create --database="$BANCO" --recurrence=daily --retention=4w
 fi

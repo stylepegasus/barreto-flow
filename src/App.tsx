@@ -12,6 +12,7 @@ import { MinhasTarefas } from './components/flow/MinhasTarefas';
 import { Pastas } from './components/flow/Pastas';
 import { Processos } from './components/flow/Processos';
 import { Publicacoes } from './components/flow/Publicacoes';
+import { SeloDeTeste } from './components/flow/Roteiro';
 import { VisaoGeral } from './components/flow/VisaoGeral';
 import { Alerta, Botao, PainelCtx, horaBR, type ContextoPainel, type RespostaAcaoTela } from './components/flow/ui';
 import { signInAppWithGoogle, signOutGoogleWorkspace, subscribeAppAuth, type Sessao } from './services/googleAuth';
@@ -315,6 +316,7 @@ function Dentro({ sessao, sair, tela, irPara, tema, trocarTema, menu, setMenu }:
             <Menu className="h-5 w-5" />
           </button>
           <span className="lg:hidden"><BrandMark size="sm" /></span>
+          {sessao.teste && <SeloDeTeste teste={sessao.teste} />}
           <span className="flex-1" />
           {usaPainel && (
             <div className="relative">

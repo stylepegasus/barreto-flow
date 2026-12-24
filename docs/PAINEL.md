@@ -13,9 +13,10 @@ Abra `http://localhost:8080/?demo=gilmar`. Troque o nome por `paulo`, `luis`, `c
 
 ## 2. Instalar
 
-1. Publique a `main` em São Paulo, como em [SAO-PAULO.md](SAO-PAULO.md). Até o passo 2, o app fica com Processos e Honorários.
-2. Com a validação da equipe, no Cloud Shell: `PAINEL=true bash scripts/configurar-gcp.sh`. Ele mostra o plano antes de agir. Sem `PAINEL=true`, prepara o banco e as chaves e deixa o painel como está.
-3. Entre com a conta do Gilmar e confira a tela **Equipe e regras**.
+1. Publique a `main` em São Paulo, como em [SAO-PAULO.md](SAO-PAULO.md). Até o passo 3, o app fica com Processos e Honorários.
+2. Faça a equipe testar em ambiente separado: [TESTE-PAINEL.md](TESTE-PAINEL.md).
+3. Com a validação da equipe, no Cloud Shell: `PAINEL=true bash scripts/configurar-gcp.sh`. Ele mostra o plano antes de agir. Sem `PAINEL=true`, prepara o banco e as chaves e deixa o painel como está.
+4. Entre com a conta do Gilmar e confira a tela **Equipe e regras**.
 
 Com o painel ligado, só entra quem está no cadastro da equipe. `AUTHORIZED_EMAILS` vale apenas para o serviço com o painel desligado.
 

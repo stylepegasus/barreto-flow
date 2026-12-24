@@ -1,10 +1,11 @@
-/** Dados fictícios para `npm run demo`. Nunca é carregado em produção. */
-import { CONFIG_PADRAO, EQUIPE_INICIAL, somarDiasUteis, type Caso, type EtapaId } from '../flow/dominio.ts';
+/** Dados fictícios de `npm run demo` e do ambiente de teste (ambiente.ts). Nunca é carregado em produção. */
+import { CONFIG_PADRAO, EQUIPE_INICIAL, somarDiasUteis, type Caso, type EtapaId, type Usuario } from '../flow/dominio.ts';
 import { mapearProcessos } from '../flow/processos.ts';
-import type { Fluxo } from './fluxo.ts';
+import { ArmazemMemoria, type Colecao } from './armazem.ts';
+import { Fluxo } from './fluxo.ts';
 import type { LeitorDeProcessos } from './processos.ts';
 
-function cnj(seq: number): string {
+export function cnj(seq: number): string {
   const s = String(seq).padStart(7, '0');
   const dv = String(98n - (BigInt(`${s}2026807000100`) % 97n)).padStart(2, '0');
   return `${s}-${dv}.2026.8.07.0001`;
@@ -19,6 +20,32 @@ export async function popularDemo(fluxo: Fluxo): Promise<void> {
   const pastas = fluxo.pastas;
   if (pastas) await pastas.prepararEstrutura(CONFIG_PADRAO.pastas, true);
   await fluxo.semearEquipe(Object.fromEntries(EQUIPE_INICIAL.map((u) => [u.id, `${u.id}@demo.local`])));
+  await popularCasos(fluxo);
+}
+
+const CARGA = 'carga-teste';
+const COPIAR: Colecao[] = ['casos', 'tarefas', 'publicacoes', 'documentosPendentes', 'historico', 'avisos', 'configuracoes'];
+
+/**
+ * Primeira carga do ambiente de teste. Monta tudo em memória e grava numa única
+ * transação: ou entra inteira, ou não entra e a próxima chamada tenta de novo.
+ */
+export async function carregarTeste(fluxo: Fluxo): Promise<void> {
+  if (await fluxo.db.ler('configuracoes', CARGA)) return;
+  const ensaio = new ArmazemMemoria();
+  const equipe = await fluxo.db.listar<Usuario>('usuarios');
+  await ensaio.transacao(async (tx) => equipe.forEach((u) => tx.gravar('usuarios', u)));
+  await popularCasos(new Fluxo({ db: ensaio, pastas: null }));
+  const docs = await Promise.all(COPIAR.map(async (col) => ({ col, itens: await ensaio.listar(col) })));
+  await fluxo.db.transacao(async (tx) => {
+    if (await tx.ler('configuracoes', CARGA)) return;
+    for (const { col, itens } of docs) for (const d of itens) tx.gravar(col, d);
+    tx.gravar('configuracoes', { id: CARGA });
+  });
+}
+
+/** Casos em todas as etapas e três publicações. A equipe já precisa estar cadastrada. */
+async function popularCasos(fluxo: Fluxo): Promise<void> {
   const equipe = new Map((await fluxo.usuarios()).map((u) => [u.id, u]));
   const quem = (id: string) => equipe.get(id)!;
   let n = 0;

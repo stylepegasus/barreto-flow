@@ -134,7 +134,7 @@ test('cleanZapSignDocumentTitle and extractIndividualNamesFromTitle strip legal 
   ]);
 
   const rawProcedural =
-    'PROCESSO 0726687-33.2026.8.07.0020 - INTERDIÇÃO_CURATELA - Assinatura.pdf';
+    'PROCESSO 0700001-61.2026.8.07.0001 - INTERDIÇÃO_CURATELA - Assinatura.pdf';
   assert.equal(isProceduralDocumentTitle(rawProcedural), true);
   assert.equal(cleanZapSignDocumentTitle(rawProcedural), '');
 
@@ -225,7 +225,7 @@ test('matchZapSignToClients excludes Docs Faltavam, Fechados do Escritório, ZZ 
     },
     {
       token: 'zs-procedural-doc',
-      name: 'PROCESSO 0726687-33.2026.8.07.0020 - INTERDIÇÃO_CURATELA - Assinatura.pdf',
+      name: 'PROCESSO 0700001-61.2026.8.07.0001 - INTERDIÇÃO_CURATELA - Assinatura.pdf',
       status: 'signed',
       created_at: '2026-11-14T09:00:00Z',
       signers: [{ name: 'Paulo Barreto', signed_at: '2026-11-14T10:00:00Z' }],

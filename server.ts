@@ -52,7 +52,7 @@ import {
 } from './src/utils/googleCloudWorkspace.ts';
 import { computeInstallmentStatus, dataDeCobranca, getTodayISO } from './src/utils/honorariosLogic.ts';
 import { normalizeText } from './src/utils/sheetArchitecture.ts';
-import { permissoesDe, pode, type Permissao, type Usuario } from './src/flow/dominio.ts';
+import { permissoesDe, type Permissao, type Usuario } from './src/flow/dominio.ts';
 import { criarVerificadorDeAcesso } from './src/server/acesso.ts';
 import { chamadaDoAgendador, criarPainel, lerTeamEmails } from './src/server/painel.ts';
 import { criarRotas } from './src/server/rotas.ts';
@@ -935,15 +935,21 @@ async function requireAuthorizedUser(
   next();
 }
 
+/** No ambiente de teste, honorários não existem para ninguém. */
+const permissoesAqui = (u: Usuario): Permissao[] =>
+  permissoesDe(u.perfil).filter((p) => !(painel?.teste && p === 'honorarios'));
+
 const requirePermission =
   (permissao: Permissao): express.RequestHandler =>
   (_req, res, next) => {
-    if (pode(res.locals.usuario as Usuario, permissao)) next();
+    if (permissoesAqui(res.locals.usuario as Usuario).includes(permissao)) next();
     else {
       res.status(403).json({
         error:
           permissao === 'honorarios'
-            ? 'Você não tem permissão para ver honorários.'
+            ? painel?.teste
+              ? 'Honorários fica fora do ambiente de teste.'
+              : 'Você não tem permissão para ver honorários.'
             : 'Você não tem permissão para isso.',
       });
     }
@@ -987,14 +993,16 @@ const verificarPeloCadastro = criarVerificadorDeAcesso({
 });
 
 /** Processos do escritório. Independe do painel de tarefas. */
-const processos = painel?.demo
+const processos = painel?.demo || painel?.teste
   ? (await import('./src/server/demo.ts')).leitorDeProcessosDemo()
   : criarLeitorDeProcessos({
       planilhaId: process.env.PROCESSOS_SHEET_ID,
       obterToken: () => getGoogleCloudWorkspaceAccessToken(),
     });
 
-const processosLigados = Boolean(painel?.demo || String(process.env.PROCESSOS_SHEET_ID ?? '').trim());
+const roteiroDeTeste = painel?.teste ? (await import('./src/server/roteiro.ts')).ambienteTesteDe : null;
+
+const processosLigados = Boolean(painel?.demo || painel?.teste || String(process.env.PROCESSOS_SHEET_ID ?? '').trim());
 
 async function verificarAcesso(bearer: string | undefined) {
   try {
@@ -1270,8 +1278,9 @@ async function startServer() {
       authorized: true,
       email: usuario.email,
       usuario,
-      permissoes: permissoesDe(usuario.perfil),
+      permissoes: permissoesAqui(usuario),
       painelLigado: painel !== null,
+      teste: roteiroDeTeste?.(usuario) ?? null,
       readOnlyMode: isServerReadOnlyMode(),
     });
   });
@@ -1367,6 +1376,7 @@ async function startServer() {
         fluxo: painel.fluxo,
         rotina: painel.rotina,
         versaoApp,
+        permissoes: permissoesAqui,
         log: (nivel, msg, extra) => logCloudEvent(nivel, 'Painel', msg, extra),
         processos: () => processos.ler(),
         honorariosParaMigracao: async () =>

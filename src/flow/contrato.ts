@@ -10,6 +10,13 @@ export type TarefaNaTela = Tarefa & {
 
 export type Pessoa = Omit<Usuario, 'email'> & { email?: string };
 
+/** Vai na sessão só com o ambiente de teste ligado. */
+export interface AmbienteTeste {
+  aviso: string;
+  orientacao: string;
+  roteiro: { id: string; nome: string; passos: string[] }[];
+}
+
 export interface RespostaPainel {
   usuario: Usuario;
   permissoes: Permissao[];

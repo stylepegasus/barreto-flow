@@ -34,6 +34,8 @@ export interface OpcoesRotas {
   fluxo: Fluxo;
   rotina: Rotina;
   versaoApp: string;
+  /** O que cada pessoa pode ver neste ambiente. Padrão: o do perfil. */
+  permissoes?: (u: Usuario) => Permissao[];
   /** Planilha de processos, para trazer o acervo ao painel. */
   processos?: () => Promise<RespostaProcessos>;
   honorariosParaMigracao?: () => Promise<{ nome: string; processo?: string; telefone?: string }[]>;
@@ -143,7 +145,7 @@ export function criarRotas(op: OpcoesRotas): express.Router {
       const ocupado = casos.some((c) => c.responsavelId === u.id && !c.pausado) || tarefas.some((t) => t.responsavelId === u.id);
       const dados: RespostaPainel = {
         usuario: u,
-        permissoes: permissoesDe(u.perfil),
+        permissoes: (op.permissoes ?? ((x) => permissoesDe(x.perfil)))(u),
         hoje,
         diaUtil: diaUtil(hoje, cfg.feriados),
         versaoApp: op.versaoApp,

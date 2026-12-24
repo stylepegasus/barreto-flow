@@ -2,6 +2,7 @@
 import type { ItemConferencia } from '../utils/controleCobrancas.ts';
 import { OAuth2Client } from 'google-auth-library';
 import { EQUIPE_INICIAL } from '../flow/dominio.ts';
+import { ambienteDeTeste } from './ambiente.ts';
 import { ArmazemFirestore, ArmazemMemoria, type Armazem } from './armazem.ts';
 import { ApiDriveFalsa, ApiDriveGoogle, GerenteDePastas, criarObtentorDeToken } from './drive.ts';
 import { Fluxo } from './fluxo.ts';
@@ -15,6 +16,8 @@ export interface Painel {
   fluxo: Fluxo;
   rotina: Rotina;
   demo: boolean;
+  /** Ambiente de teste: banco próprio, só com dados fictícios. */
+  teste: boolean;
   /** Primeira carga da equipe. Se o banco falhar, a próxima chamada tenta de novo. */
   preparar: () => Promise<void>;
 }
@@ -37,10 +40,13 @@ export async function criarPainel(op: {
   env?: Env;
   projectId: string;
   log?: Log;
+  /** Só nos testes automáticos: troca o banco. */
+  db?: Armazem;
   atrasados?: () => Promise<{ clienteId: string; cliente: string; resumo: string }[]>;
   conferencias?: () => Promise<ItemConferencia[]>;
 }): Promise<Painel | null> {
   const env = op.env ?? process.env;
+  const teste = ambienteDeTeste(env);
   const demo = demoPermitida(env);
   if (!demo && env.PAINEL_ENABLED !== 'true') return null;
 
@@ -51,7 +57,7 @@ export async function criarPainel(op: {
     const api = new ApiDriveFalsa();
     pastas = new GerenteDePastas(api, api.adicionar('Clientes (demonstração)', null));
   } else {
-    db = new ArmazemFirestore({
+    db = op.db ?? new ArmazemFirestore({
       projectId: env.FIRESTORE_PROJECT_ID?.trim() || op.projectId,
       databaseId: env.FIRESTORE_DATABASE_ID?.trim() || undefined,
     });
@@ -77,13 +83,14 @@ export async function criarPainel(op: {
     pronto ??= (async () => {
       if (demo) await (await import('./demo.ts')).popularDemo(fluxo);
       else await fluxo.semearEquipe(lerTeamEmails(env.TEAM_EMAILS));
+      if (teste) await (await import('./demo.ts')).carregarTeste(fluxo);
     })().catch((e: unknown) => {
       pronto = null;
       throw e;
     });
     return pronto;
   };
-  return { fluxo, rotina, demo, preparar };
+  return { fluxo, rotina, demo, teste, preparar };
 }
 
 /** Confere o token OIDC do Cloud Scheduler: assinatura, destino e conta de serviço. */

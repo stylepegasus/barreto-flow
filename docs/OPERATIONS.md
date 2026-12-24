@@ -107,6 +107,8 @@ Os registros anteriores a 2026-12-24 citam a região antiga. Vale a seção 1.
 - **Identidade visual** do Brand Kit, com tema escuro (padrão) e claro.
 
 ### 2026-12-24 — Produção em São Paulo e tarefas separadas por integrante
+- **Ambiente de teste do painel:** serviço, banco e conta próprios, só com dados fictícios. Criar, testar e apagar: [TESTE-PAINEL.md](TESTE-PAINEL.md).
+- **Regras do Firestore:** `scripts/configurar-gcp.sh` passa a gravar a negação total no banco que cria (`scripts/regras-firestore.sh`). Cada banco tem as suas regras.
 - **Região:** produção definitiva em `southamerica-east1`; a antiga só redireciona e o gatilho dela está desativado. Quem publica é o gatilho `barreto-flow-git-sao-paulo`, a cada commit na `main`. `scripts/configurar-gcp.sh` não liga mais o painel sozinho: exige `PAINEL=true`.
 - **Entrada:** Processos mostra o total de processos e de clientes, os outros processos do mesmo cliente e, com o painel ligado, o que está pendente hoje e com quem cada processo está. O mesmo nome com maiúsculas ou acento diferentes conta como um cliente só.
 - **Tarefas:** a Visão geral abre a fila de cada integrante (casos e tarefas, com prazo e urgência). Minhas tarefas mostra também o caso da própria etapa que está com o substituto.

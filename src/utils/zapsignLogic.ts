@@ -542,7 +542,7 @@ export function cleanZapSignDocumentTitle(docName: string): string {
     .replace(/\s*[-–—]\s*c[oó]pia(?:\s*\d*)?\s*$/i, '')
     .trim();
 
-  // Remove CNJ process numbers (e.g. 0726687-33.2026.8.07.0020)
+  // Remove CNJ process numbers (e.g. 0700001-61.2026.8.07.0001)
   text = text.replace(/\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b/g, ' ');
 
   // Normalize underscores to spaces so word-boundary legal prefix regexes match filenames like

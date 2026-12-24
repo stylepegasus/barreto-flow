@@ -73,7 +73,7 @@ Metas, simulador e vínculos manuais do ZapSign ficam em cada navegador e não p
 
 ## 5. Ligar o painel de tarefas
 
-Só depois da validação da equipe. O script cria o banco e guarda as chaves; o painel continua como está até você pedir para ligar:
+Só depois da validação da equipe em [TESTE-PAINEL.md](TESTE-PAINEL.md). O script cria o banco e guarda as chaves; o painel continua como está até você pedir para ligar:
 
 ```bash
 bash scripts/configurar-gcp.sh --plano
@@ -89,7 +89,7 @@ Antes, defina os e-mails no Cloud Shell, sem gravar em arquivo do repositório:
 export TEAM_EMAILS='gilmar=;paulo=;luis=;carlos=;paulo_filho=;cleide=;laura='
 ```
 
-Para testar sem tocar no banco definitivo, use `BANCO=barreto-flow-teste`. Para desligar:
+Este script muda o serviço de produção. Para testar, use o de [TESTE-PAINEL.md](TESTE-PAINEL.md). Para desligar:
 
 ```bash
 gcloud run services update barreto-flow-git --region=southamerica-east1 --update-env-vars=PAINEL_ENABLED=false

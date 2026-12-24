@@ -7,6 +7,7 @@ import {
   User,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import type { AmbienteTeste } from '../flow/contrato.ts';
 import type { Permissao, Usuario } from '../flow/dominio.ts';
 
 export const WORKSPACE_SCOPES = [
@@ -34,6 +35,8 @@ export interface Sessao {
   permissoes: Permissao[];
   painelLigado: boolean;
   readOnlyMode: boolean;
+  /** Preenchido só no ambiente de teste. */
+  teste: AmbienteTeste | null;
 }
 
 /** Só no servidor de desenvolvimento: /?demo=laura entra como pessoa fictícia. */
@@ -84,6 +87,7 @@ async function verifySessionWithServer(
           permissoes: payload.permissoes ?? [],
           painelLigado: payload.painelLigado === true,
           readOnlyMode: payload.readOnlyMode !== false,
+          teste: payload.teste ?? null,
         },
       };
     }
