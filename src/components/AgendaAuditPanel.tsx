@@ -96,7 +96,11 @@ export function AgendaAuditPanel({ auditoria, todayISO }: AgendaAuditPanelProps)
         </div>
       )}
       <p className="text-[11px] text-ink/75 tabular-nums">
-        {t.eventosLidos} evento(s) lido(s): {t.conciliados} conciliado(s),{' '}
+        {t.eventosLidos} evento(s) lido(s)
+        {t.eventosAgrupados > 0
+          ? `, sendo ${t.eventosAgrupados} com a lista do dia (${t.cobrancasAgrupadas} cobranças, conferidas uma a uma)`
+          : ''}
+        : {t.conciliados} conciliado(s),{' '}
         {t.conciliadosComDivergencia} com divergência, {t.semCorrespondencia} sem
         casamento, {t.indefinidos} a conferir e {t.outrosCompromissos} de outro
         assunto. Parcelas pendentes: {t.parcelasComEvento} com evento,{' '}

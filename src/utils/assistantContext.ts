@@ -717,7 +717,7 @@ export function buildPortfolioContextSummary(
       );
     }
     lines.push(
-      `- Eventos lidos: ${t.eventosLidos} | Conciliados: ${t.conciliados} | Conciliados com divergência: ${t.conciliadosComDivergencia} | Cobrança sem correspondência: ${t.semCorrespondencia} | A conferir: ${t.indefinidos} | Outros compromissos: ${t.outrosCompromissos}`
+      `- Eventos lidos: ${t.eventosLidos}${t.eventosAgrupados > 0 ? ` (${t.eventosAgrupados} com a lista do dia, somando ${t.cobrancasAgrupadas} cobranças)` : ''} | Conciliados: ${t.conciliados} | Conciliados com divergência: ${t.conciliadosComDivergencia} | Cobrança sem correspondência: ${t.semCorrespondencia} | A conferir: ${t.indefinidos} | Outros compromissos: ${t.outrosCompromissos}`
     );
     lines.push(
       `- Parcelas pendentes: ${t.parcelasPendentes} | Com evento: ${t.parcelasComEvento} | Sem evento: ${t.parcelasSemEvento} | Fora do período lido: ${t.parcelasForaDoPeriodo} | Não conferidas: ${t.parcelasNaoVerificadas}`

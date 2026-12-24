@@ -61,6 +61,11 @@ export interface EventoAgenda {
   valores: number[];
   parcelaNumero?: number;
   parcelaTotal?: number;
+  /**
+   * Linha de um evento que reúne as cobranças do dia. O evento do Google é de
+   * várias clientes: nunca pode ser alterado como se fosse de uma só.
+   */
+  linhaDoGrupo?: number;
 }
 
 export type SituacaoEvento =
@@ -160,7 +165,11 @@ export interface AuditoriaAgenda {
   diagnostico: boolean;
   driveLido: boolean;
   totais: {
+    /** Eventos do Google; um deles pode reunir várias cobranças. */
     eventosLidos: number;
+    eventosAgrupados: number;
+    /** Cobranças tiradas dos eventos agrupados, uma por linha. */
+    cobrancasAgrupadas: number;
     cobrancas: number;
     conciliados: number;
     conciliadosComDivergencia: number;
@@ -456,7 +465,8 @@ export function normalizarEventoAgenda(
   const id = String(bruto?.id ?? '').trim() || undefined;
   const titulo = String(bruto?.titulo ?? '').trim();
   const descricao = String(bruto?.descricao ?? '')
-    .replace(/<br\s*\/?>|<\/p>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '\n• ')
+    .replace(/<br\s*\/?>|<\/(?:p|li|ul|div)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ')
     .trim();
@@ -501,6 +511,60 @@ export function normalizarEventoAgenda(
     parcelaNumero: parcela.numero,
     parcelaTotal: parcela.total,
   };
+}
+
+const RE_LINHA_COM_MARCADOR = /^\s*[•·●▪◦*–—-]\s*(?=.*\p{L})/u;
+const RE_LINHA_COM_PARCELA = /^\s*(?!total\b|cobran|↳)\p{L}.*\s[—–-]\s*R\$.*\bparcela\b/iu;
+const RE_LINHA_PAGA = /(?<!\b(?:n[ãa]o|parcialmente)\s)\b(?:paga|pago|quitad[ao])\b(?!\s+parcial)/i;
+
+/**
+ * O escritório reúne as cobranças do dia em um evento só, com uma cliente por
+ * linha na descrição: "• Nome — R$ 200,00 (Parcela 2/10 | Boleto) — PAGA".
+ * Cada linha vira uma cobrança própria; os demais eventos seguem como estão.
+ */
+export function separarCobrancasDoEvento(evento: EventoAgenda): EventoAgenda[] {
+  if (evento.classe !== 'cobranca' || evento.nomeNoEvento) return [evento];
+  const linhas = evento.descricao
+    .split('\n')
+    .filter((l) => RE_LINHA_COM_MARCADOR.test(l) || RE_LINHA_COM_PARCELA.test(l));
+  if (!linhas.some((l) => /R\$|\bparcela\b/i.test(l))) return [evento];
+
+  // O evento pode ir para o dia útil seguinte: vale o vencimento escrito nele.
+  const escrito = evento.descricao.match(
+    /\bvencimento\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{4})/i
+  )?.[1];
+  const lido = escrito ? parseFlexibleDateStrict(escrito) : undefined;
+  const vencimento =
+    lido?.ok &&
+    lido.iso &&
+    (!evento.dataISO ||
+      distanciaDias(lido.iso, evento.dataISO) <= MAX_DIAS_MESMA_PARCELA)
+      ? lido.iso
+      : evento.dataISO;
+
+  return linhas.map((bruta, i) => {
+    const linha = bruta.replace(RE_LINHA_COM_MARCADOR, '').trim();
+    const nome = linha
+      .split(/\s+[—–-]\s+|\s*[—–:|]?\s*R\$/)[0]
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const valores = extrairValores(linha);
+    const parcela = extrairParcela(linha, vencimento);
+    return {
+      ...evento,
+      chave: `${evento.chave}#${i + 1}`,
+      descricao: linha,
+      dataISO: vencimento,
+      marcadoPago: evento.marcadoPago || RE_LINHA_PAGA.test(linha.slice(nome.length)),
+      nomeNoEvento: tokensNome(nome).length > 0 ? nome : undefined,
+      valor: valores[0],
+      valores,
+      parcelaNumero: parcela.numero,
+      parcelaTotal: parcela.total,
+      linhaDoGrupo: i + 1,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -744,8 +808,9 @@ export function conciliarAgenda(entrada: {
 
   // 3º Calendar
   const eventos: EventoConciliado[] = entrada.eventos
-    .map((e, i) => ({
-      ...normalizarEventoAgenda(e, i),
+    .flatMap((e, i) => separarCobrancasDoEvento(normalizarEventoAgenda(e, i)))
+    .map((e) => ({
+      ...e,
       situacao: 'indefinido' as SituacaoEvento,
       alertas: [] as AlertaAgenda[],
     }))
@@ -753,8 +818,11 @@ export function conciliarAgenda(entrada: {
       (a, b) =>
         compararTexto(a.dataISO ?? '', b.dataISO ?? '') ||
         compararTexto(a.hora ?? '', b.hora ?? '') ||
+        compararTexto(a.inicio + (a.id ?? ''), b.inicio + (b.id ?? '')) ||
+        (a.linhaDoGrupo ?? 0) - (b.linhaDoGrupo ?? 0) ||
         compararTexto(a.chave, b.chave)
     );
+  const agrupadas = eventos.filter((e) => e.linhaDoGrupo !== undefined);
 
   const nomes = new Map<string, NomeDivergente>();
   const registrarNome = (n: Omit<NomeDivergente, 'severidade' | 'eventos'>) => {
@@ -803,7 +871,11 @@ export function conciliarAgenda(entrada: {
     severidade: AlertaAgenda['severidade'] = 'warning'
   ) => evento.alertas.push({ codigo, severidade, mensagem });
   const rotulo = (e: EventoConciliado) =>
-    `Evento "${e.titulo || 'sem título'}" (${dataBR(e.dataISO)})`;
+    `Evento "${e.titulo || 'sem título'}" (${dataBR(e.dataISO)})${
+      e.linhaDoGrupo === undefined
+        ? ''
+        : `, linha ${e.linhaDoGrupo}${e.nomeNoEvento ? '' : ` ("${e.descricao.slice(0, 80)}")`}`
+    }`;
 
   for (const evento of eventos) {
     if (evento.classe === 'outro') {
@@ -988,6 +1060,8 @@ export function conciliarAgenda(entrada: {
         if (
           !diagnostico &&
           melhor.exato &&
+          // Gravar no evento do dia apagaria a cobrança das outras clientes.
+          melhor.evento.linhaDoGrupo === undefined &&
           melhor.evento.id &&
           melhor.evento.dataISO === parcela.dueDate
         ) {
@@ -1137,7 +1211,9 @@ export function conciliarAgenda(entrada: {
     diagnostico,
     driveLido,
     totais: {
-      eventosLidos: eventos.length,
+      eventosLidos: entrada.eventos.length,
+      eventosAgrupados: agrupadas.filter((e) => e.linhaDoGrupo === 1).length,
+      cobrancasAgrupadas: agrupadas.length,
       cobrancas: contarEventos((e) => e.classe === 'cobranca'),
       conciliados: contarEventos((e) => e.situacao === 'conciliado'),
       conciliadosComDivergencia: contarEventos(

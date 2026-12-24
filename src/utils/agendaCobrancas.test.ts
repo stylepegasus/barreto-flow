@@ -9,6 +9,7 @@ import {
   listarAlertasAgenda,
   normalizarEventoAgenda,
   resolverLeituraAgenda,
+  separarCobrancasDoEvento,
   type AuditoriaAgenda,
 } from './agendaCobrancas.ts';
 import { mapAppsScriptPayload } from './appsScriptMapper.ts';
@@ -81,14 +82,18 @@ function auditar(
   });
   // Invariantes: nenhum evento some e nenhuma parcela fica sem situação.
   const t = a.totais;
-  assert.equal(a.eventos.length, eventos.length);
+  assert.equal(t.eventosLidos, eventos.length);
+  assert.equal(
+    a.eventos.length,
+    eventos.length - t.eventosAgrupados + t.cobrancasAgrupadas
+  );
   assert.equal(
     t.conciliados +
       t.conciliadosComDivergencia +
       t.semCorrespondencia +
       t.indefinidos +
       t.outrosCompromissos,
-    eventos.length
+    a.eventos.length
   );
   assert.equal(
     t.parcelasComEvento +
@@ -607,4 +612,110 @@ test('agenda padrão é diagnóstico: mostra eventos, não confere parcela nem m
     buildPortfolioContextSummary(r.clients, r.calendarEvents, HOJE, { healthReport: r.healthReport }),
     /AGENDA NÃO CONFERIDA[\s\S]*SOMENTE DIAGNÓSTICO/
   );
+});
+
+/** Mesmo formato usado na agenda do escritório, com dados fictícios. */
+const grupo = (id: string, dia: string, vencimento: string, linhas: string[]) =>
+  ev(
+    id,
+    'Cobrança | Clientes | Honorários',
+    dia,
+    [
+      `Cobrança de honorários — Vencimento ${vencimento}`,
+      `Total previsto no dia: R$ 9.999,00 (${linhas.length} clientes)`,
+      '',
+      ...linhas,
+      '',
+      'Planilha: https://docs.google.com/spreadsheets/d/ficticio/edit',
+    ].join('\n')
+  );
+
+test('evento com a lista do dia: cada linha vira uma cobrança', () => {
+  const ler = (e: AppsScriptCalendarEventRow) =>
+    separarCobrancasDoEvento(normalizarEventoAgenda(e));
+  const itens = ler(
+    grupo('g', '2027-01-11', '10/01/2027', [
+      '• MARIANA DA GUARDA PRADO (Paternidade) — R$ 200,00 (Parcela 1/10 | Boleto/PIX)',
+      '• Olga Teixeira — R$ 1.150,50 (Parcela 2/10 — PAGA)',
+      '• Rita Nogueira — R$ 150,00 (Parcela 3/10) — PAGA',
+      '  ↳ Atualização (09/01/2027): Pago R$ 77,00 via PIX (ID E12345678901).',
+      '• Inês Quintela — R$ 90,00 (Parcela 4/10) - não paga',
+      '  ↳ Atualização (09/01/2027): Pagou R$ 90,00 referente à Parcela 3/10.',
+      '• Helena Prado — R$ 500,00 (Entrada) — PAGA',
+    ])
+  );
+  assert.deepEqual(
+    itens.map((i) => [i.nomeNoEvento, i.valor, i.parcelaNumero, i.marcadoPago, i.dataISO]),
+    [
+      ['MARIANA DA GUARDA PRADO', 200, 1, false, '2027-01-10'],
+      ['Olga Teixeira', 1150.5, 2, true, '2027-01-10'],
+      ['Rita Nogueira', 150, 3, true, '2027-01-10'],
+      ['Inês Quintela', 90, 4, false, '2027-01-10'],
+      ['Helena Prado', 500, undefined, true, '2027-01-10'],
+    ]
+  );
+  assert.equal(new Set(itens.map((i) => i.chave)).size, 5);
+  // Evento de uma cliente só e lista sem cobrança não são separados.
+  assert.equal(ler(ev('u', 'Cobrança | Olga Teixeira', '2027-01-10', '• R$ 10,00 (Parcela 1/2)')).length, 1);
+  assert.equal(ler(ev('v', 'Cobrança', '2027-01-10', '• ligar cedo\n• levar recibo')).length, 1);
+  // Descrição em HTML.
+  assert.equal(
+    ler(ev('h', 'Cobrança | Clientes', '2027-01-10', '<ul><li>Olga Teixeira — R$ 10,00 (Parcela 1/2)</li><li>Rita Nogueira — R$ 20,00 (Parcela 1/2)</li></ul>')).length,
+    2
+  );
+});
+
+test('lista do dia é conciliada linha a linha e nunca vira vínculo de gravação', () => {
+  const a = auditar(
+    [
+      cliente('C1', 'Mariana Prado', [{ dueDate: '2027-01-10' }]),
+      cliente('C2', 'Olga Teixeira', [{ dueDate: '2027-01-10' }]),
+      cliente('C3', 'Rita Nogueira', [{ dueDate: '2027-01-10' }]),
+      cliente('C4', 'Inês Quintela', [{ dueDate: '2027-01-10' }]),
+    ],
+    [
+      // Vencimento no domingo, evento na segunda.
+      grupo('g', '2027-01-11', '10/01/2027', [
+        '• Mariana Prado — R$ 500,00 (Parcela 1/1)',
+        '• Olga Teixeira — R$ 900,00 (Parcela 1/1)',
+        '• Rita Nogueira — R$ 500,00 (Parcela 1/1) — PAGA',
+        '• Helena Quintela — R$ 500,00 (Parcela 1/1)',
+        '• 500,00 a conferir',
+      ]),
+    ]
+  );
+  assert.deepEqual(
+    a.eventos.map((e) => [e.situacao, e.alertas.map((x) => x.codigo).join()]),
+    [
+      ['conciliado', ''],
+      ['conciliado_com_divergencia', 'VALOR_DIVERGENTE'],
+      ['conciliado_com_divergencia', 'PAGO_SO_NA_AGENDA'],
+      ['nao_consta', 'NAO_CONSTA'],
+      ['nao_consta', 'NAO_CONSTA'],
+    ]
+  );
+  assert.deepEqual(
+    a.parcelasPendentes.map((p) => [p.clienteId, p.situacao]),
+    [['C1', 'com_evento'], ['C2', 'com_evento'], ['C3', 'com_evento'], ['C4', 'sem_evento']]
+  );
+  assert.deepEqual(a.vinculosSeguros, {});
+  assert.equal(a.totais.eventosAgrupados, 1);
+  assert.equal(a.totais.cobrancasAgrupadas, 5);
+});
+
+test('paga na planilha e aberta na lista do dia: não cobrar; repetida em outro evento: duplicada', () => {
+  const a = auditar(
+    [cliente('C1', 'Mariana Prado', [{ dueDate: '2027-01-10', paidDate: '2026-12-20' }]),
+     cliente('C2', 'Olga Teixeira', [{ dueDate: '2027-01-10' }])],
+    [
+      grupo('g', '2027-01-10', '10/01/2027', [
+        '• Mariana Prado — R$ 500,00 (Parcela 1/1)',
+        '• Olga Teixeira — R$ 500,00 (Parcela 1/1)',
+      ]),
+      ev('solto', 'Cobrança Olga Teixeira', '2027-01-10'),
+    ]
+  );
+  const codigos = a.eventos.flatMap((e) => e.alertas.map((x) => x.codigo)).sort();
+  assert.deepEqual(codigos, ['PARCELA_JA_PAGA', 'SEM_PARCELA']);
+  assert.deepEqual(a.parcelasPendentes.map((p) => p.clienteId), ['C2']);
 });

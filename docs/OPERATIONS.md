@@ -104,6 +104,8 @@ O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspac
 ### 2026-12-23 — Conciliação da agenda: 1º Planilha, 2º Drive, 3º Calendar
 - **Regra:** a planilha manda. O Calendar nunca altera valor, vencimento nem baixa. Nada grava em planilha, Drive ou agenda.
 - **Motor único:** `src/utils/agendaCobrancas.ts` normaliza o evento (nome, data e hora de São Paulo, valor, parcela) e o cruza com planilha e Drive. Cada evento lido termina em uma única situação; cada evento cobre no máximo uma parcela.
+- **Evento com a lista do dia:** o escritório reúne as cobranças do dia em um evento, com uma cliente por linha na descrição: `• Nome — R$ 200,00 (Parcela 2/10 | Boleto) — PAGA`. Cada linha é conferida como uma cobrança própria, pelo "Vencimento" escrito na descrição (o evento pode estar no dia útil seguinte). Linhas de atualização (`↳`) não mudam a situação: só conta o "PAGA" da própria linha. Linha que não identifica cliente da planilha aparece como alerta.
+- **Gravação:** o evento com a lista do dia nunca vira vínculo de parcela, para que uma baixa não apague a cobrança das outras clientes. A conexão manual continua criando um evento por parcela: nessa agenda, isso duplica a cobrança.
 - **Grupos da auditoria (Dashboard e Dona), sem mistura:**
   1. **Agenda NÃO conferida:** leitura falhou, veio em parte, não está configurada ou não é a agenda de cobranças. Nenhuma parcela é acusada.
   2. **Parcelas pendentes sem evento:** em aberto na planilha, agenda lida, nenhuma cobrança.
