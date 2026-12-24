@@ -7,12 +7,15 @@ A mudança foi feita. A produção é o serviço `barreto-flow-git` em `southame
 | Endereço oficial | `https://barreto-flow-git-137290765564.southamerica-east1.run.app` |
 | Endereço equivalente | `https://barreto-flow-git-ci3amx7gdq-rj.a.run.app` |
 | Endereço antigo (`europe-west1`) | só redireciona (`302`), temporário; não recebe versão nova |
-| Gatilho automático da `main` | desativado: juntar na `main` **não** publica |
+| Gatilho `barreto-flow-git-sao-paulo` | ativo: juntar na `main` **publica sozinho** |
+| Gatilho da região antiga | desativado |
 | Painel de tarefas e cobrança | `PAINEL_ENABLED` e `COBRANCA_TAREFAS` desligados até a validação da equipe |
 
 ## 1. Publicar
 
-Sempre de uma cópia limpa da `main`:
+**Automático:** cada commit na `main` dispara o gatilho `barreto-flow-git-sao-paulo`, que constrói e coloca no ar. O andamento aparece no commit, no GitHub, e em Cloud Build. Só junte na `main` o que já pode ir para a equipe.
+
+**À mão, para testar antes**, de uma cópia limpa da versão que vai ao ar:
 
 ```bash
 git clone --depth=1 --branch=main https://github.com/stylepegasus/barreto-flow.git && cd barreto-flow
@@ -34,7 +37,7 @@ curl -fsS https://teste---barreto-flow-git-ci3amx7gdq-rj.a.run.app/api/health
 curl -s -o /dev/null -w '%{http_code}\n' https://teste---barreto-flow-git-ci3amx7gdq-rj.a.run.app/api/processos
 ```
 
-O primeiro responde `healthy`; o segundo, `401`. Só então passe o tráfego:
+O primeiro responde `healthy`; o segundo, `401`. Só então passe o tráfego. Enquanto isto não for feito, os commits novos da `main` são construídos, mas não atendem:
 
 ```bash
 gcloud run services update-traffic barreto-flow-git --region=southamerica-east1 --to-latest
@@ -60,7 +63,7 @@ gcloud run revisions list --service=barreto-flow-git --region=southamerica-east1
 gcloud run services update-traffic barreto-flow-git --region=southamerica-east1 --to-revisions=REVISAO_BOA=100
 ```
 
-Depois disso o serviço fica preso naquela revisão. A próxima publicação só atende com `--to-latest`.
+Depois disso o serviço fica preso naquela revisão. As próximas publicações, inclusive as automáticas, só atendem com `--to-latest`.
 
 ## 4. Endereço antigo
 
@@ -68,38 +71,7 @@ O serviço da Europa existe só para levar favoritos antigos ao endereço novo (
 
 Metas, simulador e vínculos manuais do ZapSign ficam em cada navegador e não passam do endereço antigo para o novo.
 
-## 5. Publicação automática (opcional)
-
-Só se o escritório quiser que a `main` volte a publicar sozinha, agora em São Paulo. O gatilho antigo continua desativado; crie outro a partir dele. Este passo ainda não foi testado.
-
-```bash
-gcloud builds triggers list --region=southamerica-east1 --format='table(id,name,disabled)'
-```
-
-```bash
-gcloud builds triggers describe ID_DO_GATILHO --region=southamerica-east1 --format=json > /tmp/gatilho.json
-```
-
-```bash
-python3 - <<'PY'
-import json
-g = json.load(open('/tmp/gatilho.json'))
-for k in ('id', 'createTime', 'resourceName', 'disabled'): g.pop(k, None)
-assert '_DEPLOY_REGION' in g['substitutions'], 'Formato diferente do esperado: pare e confira.'
-g['name'] = 'barreto-flow-git-sao-paulo'
-g['substitutions']['_DEPLOY_REGION'] = 'southamerica-east1'
-json.dump(g, open('/tmp/gatilho-sp.json', 'w'), indent=2)
-print(json.dumps(g.get('build', {}).get('steps'), indent=2))
-PY
-```
-
-Confira se o passo de publicação usa `$_DEPLOY_REGION`. Se a região estiver escrita direto no passo, pare.
-
-```bash
-gcloud builds triggers import --region=southamerica-east1 --source=/tmp/gatilho-sp.json
-```
-
-## 6. Ligar o painel de tarefas
+## 5. Ligar o painel de tarefas
 
 Só depois da validação da equipe. O script cria o banco e guarda as chaves; o painel continua como está até você pedir para ligar:
 

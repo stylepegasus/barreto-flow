@@ -12,9 +12,9 @@ Documento operacional de produção do **Barreto Flow — Barreto Advocacia Espe
 | **URL pública principal** | `https://barreto-flow-git-137290765564.southamerica-east1.run.app` |
 | **URL equivalente** | `https://barreto-flow-git-ci3amx7gdq-rj.a.run.app` |
 | **Serviço antigo** | `europe-west1`: só redireciona (`302`), temporário. Não é alvo de publicação |
-| **Publicação** | `gcloud run deploy barreto-flow-git --source=. --region=southamerica-east1`. Passo a passo em [SAO-PAULO.md](SAO-PAULO.md) |
+| **Publicação à mão** | `gcloud run deploy barreto-flow-git --source=. --region=southamerica-east1`. Passo a passo em [SAO-PAULO.md](SAO-PAULO.md) |
 | **Repositório GitHub** | `https://github.com/stylepegasus/barreto-flow.git` (branch `main`) |
-| **Gatilho Cloud Build** | desativado. Juntar na `main` não publica |
+| **Gatilho Cloud Build** | `barreto-flow-git-sao-paulo`: juntar na `main` publica sozinho em `southamerica-east1`. O da região antiga está desativado |
 | **Runtime** | Node.js 22 ESM (`node:22-slim`, `node server.ts`, porta `8080`) |
 | **Escala e recursos** | `1Gi` RAM, `1 vCPU`, `--cpu-boost`, `min-instances=1`, `max-instances=10`, `concurrency=80`, `timeout=300s` |
 | **Health Checks** | `startupProbe` e `livenessProbe` HTTP em `GET /api/health:8080` |
@@ -107,7 +107,7 @@ Os registros anteriores a 2026-12-24 citam a região antiga. Vale a seção 1.
 - **Identidade visual** do Brand Kit, com tema escuro (padrão) e claro.
 
 ### 2026-12-24 — Produção em São Paulo e tarefas separadas por integrante
-- **Região:** produção definitiva em `southamerica-east1`; a antiga só redireciona e o gatilho automático está desativado. `scripts/configurar-gcp.sh` não liga mais o painel sozinho: exige `PAINEL=true`.
+- **Região:** produção definitiva em `southamerica-east1`; a antiga só redireciona e o gatilho dela está desativado. Quem publica é o gatilho `barreto-flow-git-sao-paulo`, a cada commit na `main`. `scripts/configurar-gcp.sh` não liga mais o painel sozinho: exige `PAINEL=true`.
 - **Entrada:** Processos mostra o total de processos e de clientes, os outros processos do mesmo cliente e, com o painel ligado, o que está pendente hoje e com quem cada processo está. O mesmo nome com maiúsculas ou acento diferentes conta como um cliente só.
 - **Tarefas:** a Visão geral abre a fila de cada integrante (casos e tarefas, com prazo e urgência). Minhas tarefas mostra também o caso da própria etapa que está com o substituto.
 - **Publicações:** quatro filas separadas: prontas, sem cadastro, segredo ou sem teor, e não classificadas.

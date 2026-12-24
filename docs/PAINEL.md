@@ -52,7 +52,7 @@ Em **Pastas no Drive → Preparar e importar**: veja os ajustes, faça os ajuste
 
 ## 3. Publicar e voltar atrás
 
-- Publicar: `gcloud run deploy barreto-flow-git --source=. --region=southamerica-east1`, a partir da `main`. Juntar na `main` não publica sozinho. Quem está com o app aberto recebe o aviso de versão nova.
+- Publicar: junte na `main`; o gatilho de São Paulo publica sozinho. À mão: [SAO-PAULO.md](SAO-PAULO.md). Quem está com o app aberto recebe o aviso de versão nova.
 - Voltar: Cloud Run → `barreto-flow-git` → Revisões → escolha a anterior → Gerenciar tráfego → 100%.
 
 ## 4. Recuperar dados
