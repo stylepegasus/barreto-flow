@@ -30,6 +30,7 @@ export type Perfil = 'gestor' | 'socio' | 'visao' | 'equipe' | 'consulta';
 export type Permissao =
   | 'usarPainel'
   | 'verTudo'
+  | 'verProcessos'
   | 'honorarios'
   | 'verPublicacoes'
   | 'distribuir'
@@ -363,6 +364,7 @@ const PERMISSOES: Record<Perfil, Permissao[]> = {
   gestor: [
     'usarPainel',
     'verTudo',
+    'verProcessos',
     'honorarios',
     'verPublicacoes',
     'distribuir',
@@ -372,12 +374,12 @@ const PERMISSOES: Record<Perfil, Permissao[]> = {
     'decidirSemDocumentos',
     'configurar',
   ],
-  socio: ['usarPainel', 'verTudo', 'honorarios', 'passarSubstituto', 'abrirExecucao', 'criarCaso'],
-  visao: ['usarPainel', 'verTudo', 'honorarios', 'verPublicacoes', 'abrirExecucao', 'criarCaso'],
+  socio: ['usarPainel', 'verTudo', 'verProcessos', 'honorarios', 'passarSubstituto', 'abrirExecucao', 'criarCaso'],
+  visao: ['usarPainel', 'verTudo', 'verProcessos', 'honorarios', 'verPublicacoes', 'abrirExecucao', 'criarCaso'],
   equipe: ['usarPainel'],
-  // Contas da lista antiga (AUTHORIZED_EMAILS) ainda sem pessoa vinculada:
-  // mantêm só o que já tinham, os honorários.
-  consulta: ['honorarios'],
+  // Contas da lista antiga (AUTHORIZED_EMAILS), com o painel desligado e sem
+  // pessoa vinculada em TEAM_EMAILS.
+  consulta: ['verProcessos', 'honorarios'],
 };
 
 export const permissoesDe = (perfil: Perfil): Permissao[] => PERMISSOES[perfil] ?? [];
@@ -388,7 +390,7 @@ export const NOME_PERFIL: Record<Perfil, string> = {
   socio: 'Sócio: visão geral e honorários',
   visao: 'Visão de tudo, sem distribuir',
   equipe: 'Equipe: só as próprias tarefas',
-  consulta: 'Só honorários',
+  consulta: 'Só consulta: processos e honorários',
 };
 
 export const EQUIPE_INICIAL: Omit<Usuario, 'email'>[] = [

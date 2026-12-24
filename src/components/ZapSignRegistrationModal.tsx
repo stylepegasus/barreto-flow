@@ -181,7 +181,7 @@ export const ZapSignRegistrationModal: React.FC<
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-[11px] font-medium text-gold">
               <FileSignature className="h-3.5 w-3.5 shrink-0" />
-              <span>Auditoria ZapSign · Pré-preenchimento</span>
+              <span>Contrato do ZapSign</span>
             </div>
             <h2
               id="zapsign-prefill-title"
@@ -191,7 +191,7 @@ export const ZapSignRegistrationModal: React.FC<
             </h2>
             <p className="mt-0.5 text-[11px] text-onsolid/70 truncate">
               {item.doc.name}
-              {signedDateBR ? ` · Assinado em ${signedDateBR}` : ''}
+              {signedDateBR ? `, assinado em ${signedDateBR}` : ''}
             </p>
           </div>
           <button
@@ -266,7 +266,7 @@ export const ZapSignRegistrationModal: React.FC<
             }`}
           >
             <UserPlus className="h-3.5 w-3.5 text-gold-ink" />
-            Novo cadastro pré-preenchido
+            Novo cadastro
           </button>
           <button
             type="button"
@@ -278,7 +278,7 @@ export const ZapSignRegistrationModal: React.FC<
             }`}
           >
             <Link2 className="h-3.5 w-3.5 text-gold-ink" />
-            Vincular a cliente existente
+            Já é cliente
           </button>
         </div>
 
@@ -419,12 +419,7 @@ export const ZapSignRegistrationModal: React.FC<
 
               {readOnlyMode && (
                 <p className="rounded-lg border border-gold/50 bg-sunken px-3 py-2 text-[11px] text-ink/80">
-                  <strong className="font-semibold text-ink">
-                    Modo Somente Leitura:
-                  </strong>{' '}
-                  o cadastro adicionado aqui entra na visualização local do painel
-                  sem alterar a planilha oficial. Use &ldquo;Copiar resumo p/
-                  Planilha&rdquo; para colar rapidamente na planilha oficial.
+                  Vale só neste painel. A planilha oficial não muda: copie o resumo e cole lá.
                 </p>
               )}
 
@@ -442,7 +437,7 @@ export const ZapSignRegistrationModal: React.FC<
                   ) : (
                     <>
                       <Copy className="h-3.5 w-3.5 text-gold-ink" />
-                      Copiar resumo p/ Planilha
+                      Copiar para a planilha
                     </>
                   )}
                 </button>
@@ -452,7 +447,7 @@ export const ZapSignRegistrationModal: React.FC<
                 >
                   <UserPlus className="h-3.5 w-3.5" />
                   {readOnlyMode
-                    ? 'Pré-cadastrar no painel'
+                    ? 'Cadastrar no painel'
                     : 'Adicionar cliente'}
                 </button>
               </div>
@@ -466,7 +461,7 @@ export const ZapSignRegistrationModal: React.FC<
                   value={linkSearch}
                   onChange={(e) => setLinkSearch(e.target.value)}
                   aria-label="Buscar cliente existente na planilha"
-                  placeholder="Buscar cliente já cadastrada na planilha por nome, CPF ou telefone..."
+                  placeholder="Nome, CPF ou telefone"
                   className="w-full rounded-lg border border-ink/20 bg-sunken/60 pl-8 pr-3 py-2 text-xs text-ink focus:border-gold focus:bg-card focus:outline-none"
                 />
               </div>
@@ -474,7 +469,7 @@ export const ZapSignRegistrationModal: React.FC<
               <div className="max-h-52 overflow-y-auto divide-y divide-ink/10 rounded-lg border border-ink/12">
                 {filteredExistingClients.length === 0 ? (
                   <p className="p-4 text-center text-xs text-ink/60">
-                    Nenhuma cliente encontrada com esse filtro.
+                    Nenhuma cliente encontrada.
                   </p>
                 ) : (
                   filteredExistingClients.map((client) => {
@@ -496,7 +491,7 @@ export const ZapSignRegistrationModal: React.FC<
                           </p>
                           <p className="text-[11px] text-ink/65 truncate">
                             {client.driveStage}
-                            {client.cpf ? ` · CPF ${client.cpf}` : ''}
+                            {client.cpf ? `, CPF ${client.cpf}` : ''}
                           </p>
                         </div>
                         {isSelected && (

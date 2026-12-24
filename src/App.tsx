@@ -1,7 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell, CalendarDays, CheckSquare, Folder, Gauge, History, Kanban, LayoutDashboard, Menu, Newspaper,
-  RefreshCw, Settings, Target, Users, UsersRound, X,
+  Bell, CheckSquare, Folder, Gauge, History, Kanban, Menu, Newspaper, RefreshCw, Scale, UsersRound, Wallet, X,
 } from 'lucide-react';
 import { BrandMark } from './components/BrandMark';
 import { LoginView } from './components/LoginView';
@@ -11,6 +10,7 @@ import { Equipe } from './components/flow/Equipe';
 import { Historico, Indicadores } from './components/flow/Historico';
 import { MinhasTarefas } from './components/flow/MinhasTarefas';
 import { Pastas } from './components/flow/Pastas';
+import { Processos } from './components/flow/Processos';
 import { Publicacoes } from './components/flow/Publicacoes';
 import { VisaoGeral } from './components/flow/VisaoGeral';
 import { Alerta, Botao, PainelCtx, horaBR, type ContextoPainel, type RespostaAcaoTela } from './components/flow/ui';
@@ -31,12 +31,12 @@ const CHAVE_USO = 'barreto_ultimo_uso';
 type Estado = 'checking' | 'unauthenticated' | 'unauthorized' | 'authorized';
 interface Toast { texto: string; erro?: boolean; desfazer?: string }
 
-const HONORARIOS: (ItemMenu & { id: `h-${ActiveTab}` })[] = [
-  { id: 'h-dashboard', nome: 'Painel financeiro', icone: LayoutDashboard },
-  { id: 'h-calendario', nome: 'Cobranças', icone: CalendarDays },
-  { id: 'h-clientes', nome: 'Clientes e contratos', icone: Users },
-  { id: 'h-metas', nome: 'Metas e projeções', icone: Target },
-  { id: 'h-configuracoes', nome: 'Conexões', icone: Settings },
+const HONORARIOS: { id: `h-${ActiveTab}`; nome: string }[] = [
+  { id: 'h-dashboard', nome: 'Resumo' },
+  { id: 'h-calendario', nome: 'Cobranças' },
+  { id: 'h-clientes', nome: 'Clientes e contratos' },
+  { id: 'h-metas', nome: 'Metas' },
+  { id: 'h-configuracoes', nome: 'Conexões' },
 ];
 
 function lerLocal(chave: string): string | null {
@@ -210,7 +210,6 @@ function Dentro({ sessao, sair, tela, irPara, tema, trocarTema, menu, setMenu }:
   const { dados: p, erro, recarregar } = usePainel(usaPainel, (m) => void sair(m));
   // Depois do primeiro carregamento, vale a permissão que o servidor acabou de dizer.
   const permissoes = p?.permissoes ?? sessao.permissoes;
-  const temHonorarios = permissoes.includes('honorarios');
   const [toast, setToast] = useState<Toast | null>(null);
   const [caso, setCaso] = useState<string | null>(null);
   const [verAvisos, setVerAvisos] = useState(false);
@@ -266,8 +265,10 @@ function Dentro({ sessao, sair, tela, irPara, tema, trocarTema, menu, setMenu }:
   const ctx = useMemo(() => (p ? { p, agir, abrirCaso: setCaso, avisar } : null), [p, agir, avisar]);
 
   const minhas = p ? p.casos.filter((c) => c.responsavelId === p.usuario.id && c.etapa !== 'emenda' && c.etapa !== 'ativo').length + p.tarefas.filter((t) => t.responsavelId === p.usuario.id).length : 0;
-  const itensPainel: ItemMenu[] = usaPainel
-    ? [
+  // O gerenciador de processos é a entrada; honorários só abrem ao clicar.
+  const itens: ItemMenu[] = [
+    ...(permissoes.includes('verProcessos') ? [{ id: 'processos', nome: 'Processos', icone: Scale }] : []),
+    ...(usaPainel ? [
         { id: 'tarefas', nome: 'Minhas tarefas', icone: CheckSquare, contagem: minhas },
         ...(permissoes.includes('verPublicacoes') ? [{ id: 'publicacoes', nome: 'Publicações', icone: Newspaper, contagem: p?.publicacoes.length }] : []),
         ...(permissoes.includes('verTudo')
@@ -279,13 +280,10 @@ function Dentro({ sessao, sair, tela, irPara, tema, trocarTema, menu, setMenu }:
           : []),
         { id: 'historico', nome: 'Histórico', icone: History },
         ...(permissoes.includes('configurar') ? [{ id: 'equipe', nome: 'Equipe e regras', icone: UsersRound }] : []),
-      ]
-    : [];
-  const grupos = [
-    ...(itensPainel.length ? [{ itens: itensPainel }] : []),
-    ...(temHonorarios ? [{ titulo: 'Honorários', itens: HONORARIOS as ItemMenu[] }] : []),
+      ] : []),
+    ...(permissoes.includes('honorarios') ? [{ id: 'h-dashboard', nome: 'Honorários', icone: Wallet, itens: HONORARIOS }] : []),
   ];
-  const todos = grupos.flatMap((g) => g.itens);
+  const todos = itens.flatMap((i) => i.itens ?? [i]);
   const atual = todos.find((i) => i.id === tela)?.id ?? todos[0]?.id;
   const naoLidos = p?.avisos.filter((a) => !a.lido).length ?? 0;
   const ehHonorarios = atual?.startsWith('h-') ?? false;
@@ -299,7 +297,7 @@ function Dentro({ sessao, sair, tela, irPara, tema, trocarTema, menu, setMenu }:
   return (
     <div className="flex min-h-dvh bg-canvas text-ink">
       <Sidebar
-        grupos={grupos}
+        itens={itens}
         ativo={atual ?? ''}
         onIr={irPara}
         usuario={p?.usuario ?? sessao.usuario}
@@ -371,7 +369,12 @@ function Dentro({ sessao, sair, tela, irPara, tema, trocarTema, menu, setMenu }:
           </Suspense>
         ) : (
           <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-28 pt-6 sm:px-6 lg:pt-8">
-            {!ctx ? (
+            {atual === 'processos' ? (
+              <PainelCtx.Provider value={ctx}>
+                <Processos aoPerderAcesso={(m) => void sair(m)} />
+                {ctx && caso && <FichaCaso id={caso} onFechar={() => setCaso(null)} />}
+              </PainelCtx.Provider>
+            ) : !ctx ? (
               erro ? (
                 <Alerta tom="perigo"><div className="flex flex-wrap items-center justify-between gap-3"><span>{erro}</span><Botao onClick={recarregar}>Tentar de novo</Botao></div></Alerta>
               ) : (

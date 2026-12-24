@@ -57,8 +57,8 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
               Alterar Data de Vencimento
             </h3>
             <p className="mt-1 text-xs text-ink/70 tabular-nums">
-              {item.clientName} · Parcela {item.installmentNumber}/
-              {item.totalInstallments} · {formatCurrencyBRL(item.amount)}
+              {item.clientName}, parcela {item.installmentNumber}/
+              {item.totalInstallments}, {formatCurrencyBRL(item.amount)}
             </p>
           </div>
           <button
@@ -77,12 +77,6 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
               <span>Vencimento atual:</span>
               <span className="font-semibold text-ink tabular-nums">
                 {formatDateBR(dataDeCobranca(item))}
-              </span>
-            </div>
-            <div className="mt-1.5 flex items-center justify-between">
-              <span>Horário padrão na agenda:</span>
-              <span className="font-medium text-ink tabular-nums">
-                13h30 às 14h30
               </span>
             </div>
           </div>
@@ -112,8 +106,8 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
           {hasGoogleSync && (
             <p className="text-xs text-ink/65 leading-relaxed">
               {readOnlyMode
-                ? 'Modo Somente Leitura ativo: a nova data será aplicada apenas na visualização do painel e não alterará a planilha oficial.'
-                : 'Ao confirmar, a nova data também será atualizada na planilha e no evento das 13h30 às 14h30 no Google Calendar.'}
+                ? 'Vale só neste painel. A planilha oficial não muda.'
+                : 'Muda também a planilha oficial e o evento na agenda, das 13h30 às 14h30.'}
             </p>
           )}
 
@@ -130,7 +124,7 @@ export const RescheduleModal: React.FC<RescheduleModalProps> = ({
               className="inline-flex items-center gap-2 rounded-lg bg-solid px-4 py-2 text-sm font-medium text-white hover:bg-solid/90 whitespace-nowrap shrink-0"
             >
               <CalendarClock className="h-4 w-4 text-gold-bright" />
-              Confirmar Nova Data
+              Mudar data
             </button>
           </div>
         </form>

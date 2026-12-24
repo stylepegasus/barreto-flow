@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
+import { Dica } from '../Dica';
 import type { RespostaPainel } from '../../flow/contrato';
 import { diasDeAtraso, etapa, type EtapaId, type Permissao } from '../../flow/dominio';
 
@@ -127,11 +128,11 @@ export const Cartao: React.FC<{ children: React.ReactNode; className?: string }>
   <section className={`vidro p-5 sm:p-6 ${className}`}>{children}</section>
 );
 
-export const Titulo: React.FC<{ children: React.ReactNode; sub?: React.ReactNode; acao?: React.ReactNode }> = ({ children, sub, acao }) => (
-  <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-    <div>
+export const Titulo: React.FC<{ children: React.ReactNode; dica?: string; acao?: React.ReactNode }> = ({ children, dica, acao }) => (
+  <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <div className="flex items-center gap-2.5">
       <h1 className="titulo-ouro pb-1 text-2xl font-bold sm:text-3xl">{children}</h1>
-      {sub && <p className="mt-1 max-w-2xl text-sm text-ink/70">{sub}</p>}
+      {dica && <Dica texto={dica} sobre={typeof children === 'string' ? children : undefined} />}
     </div>
     {acao}
   </div>
@@ -153,9 +154,11 @@ export const Alerta: React.FC<{ tom?: 'alerta' | 'perigo'; children: React.React
 
 export const Campo: React.FC<{ rotulo: string; children: React.ReactNode; ajuda?: string }> = ({ rotulo, children, ajuda }) => (
   <label className="block text-sm">
-    <span className="mb-1.5 block font-medium text-ink/85">{rotulo}</span>
+    <span className="mb-1.5 flex items-center gap-2 font-medium text-ink/85">
+      {rotulo}
+      {ajuda && <Dica texto={ajuda} sobre={rotulo} />}
+    </span>
     {children}
-    {ajuda && <span className="mt-1 block text-xs text-ink/60">{ajuda}</span>}
   </label>
 );
 

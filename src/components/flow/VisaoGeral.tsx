@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ETAPAS, diasDeAtraso, diasUteisEntre, etapa, ordenarCasos, urgenteAgora, type Caso } from '../../flow/dominio';
+import { Dica } from '../Dica';
 import { AcoesGestao } from './Caso';
 import { Botao, Cartao, Etiqueta, Prazo, Titulo, plural, usarPainel } from './ui';
 
@@ -33,11 +34,10 @@ export function VisaoGeral() {
 
   return (
     <>
-      <Titulo sub="Onde o trabalho parou e quem pode ajudar.">Visão geral</Titulo>
+      <Titulo>Visão geral</Titulo>
 
       <Cartao>
-        <h2 className="text-lg font-bold">Carga da equipe</h2>
-        <p className="mt-1 text-sm text-ink/65">Casos e tarefas abertos por pessoa. Casos aguardando documentos não contam.</p>
+        <h2 className="flex items-center gap-2 text-lg font-bold">Carga da equipe <Dica texto="Casos e tarefas abertos por pessoa. Casos aguardando documentos não contam." /></h2>
         <ul className="mt-4 space-y-3">
           {carga.map(({ u, total, atrasados, dias }) => (
             <li key={u.id} className="grid grid-cols-[6.5rem_1fr] items-center gap-x-4 gap-y-1 text-sm sm:grid-cols-[8rem_1fr_17rem]">
@@ -102,7 +102,7 @@ function Coluna({ casos, abrir, nome }: { casos: Caso[]; abrir: (id: string) => 
         <article key={c.id} className="rounded-xl border border-ink/12 bg-card p-3">
           <button type="button" className="block w-full text-left" onClick={() => abrir(c.id)}>
             <span className="block font-semibold hover:text-gold-ink">{c.cliente}</span>
-            <span className="mt-0.5 block text-xs text-ink/65">{c.assunto}{c.responsavelId ? ` · ${nome(c.responsavelId)}` : ''}</span>
+            <span className="mt-0.5 block text-xs text-ink/65">{c.assunto}{c.responsavelId ? `, com ${nome(c.responsavelId)}` : ''}</span>
           </button>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {urgenteAgora(c) && <Etiqueta tom="perigo">Urgente</Etiqueta>}

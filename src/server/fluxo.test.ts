@@ -104,11 +104,12 @@ const recusa = (p: Promise<unknown>, status: number, re?: RegExp) =>
 
 test('permissões seguem a tabela da seção 3', () => {
   const tem = (p: Parameters<typeof permissoesDe>[0]) => new Set(permissoesDe(p));
-  assert.equal(tem('gestor').size, 10);
+  assert.equal(tem('gestor').size, 11);
+  for (const p of ['gestor', 'socio', 'visao'] as const) assert.ok(tem(p).has('verProcessos') && tem(p).has('honorarios'), p);
   assert.ok(!tem('socio').has('verPublicacoes') && tem('socio').has('passarSubstituto'));
   assert.ok(tem('visao').has('verPublicacoes') && !tem('visao').has('distribuir') && !tem('visao').has('passarSubstituto'));
   assert.deepEqual([...tem('equipe')], ['usarPainel']);
-  assert.deepEqual([...tem('consulta')], ['honorarios']);
+  assert.deepEqual([...tem('consulta')].sort(), ['honorarios', 'verProcessos']);
 });
 
 test('equipe só enxerga o caso que está com ela ou a pasta da própria etapa', async () => {

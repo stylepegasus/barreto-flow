@@ -47,14 +47,16 @@ import {
   fetchWorkspaceFromGoogleCloudAPIs,
   lerControleNoServidor,
   getCloudRunServiceAccountEmail,
+  getGoogleCloudWorkspaceAccessToken,
   resolveGoogleCloudNativeConfig,
 } from './src/utils/googleCloudWorkspace.ts';
 import { computeInstallmentStatus, dataDeCobranca, getTodayISO } from './src/utils/honorariosLogic.ts';
 import { normalizeText } from './src/utils/sheetArchitecture.ts';
 import { permissoesDe, pode, type Permissao, type Usuario } from './src/flow/dominio.ts';
 import { criarVerificadorDeAcesso } from './src/server/acesso.ts';
-import { chamadaDoAgendador, criarPainel } from './src/server/painel.ts';
+import { chamadaDoAgendador, criarPainel, lerTeamEmails } from './src/server/painel.ts';
 import { criarRotas } from './src/server/rotas.ts';
+import { criarLeitorDeProcessos, ErroProcessos } from './src/server/processos.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -937,7 +939,14 @@ const requirePermission =
   (permissao: Permissao): express.RequestHandler =>
   (_req, res, next) => {
     if (pode(res.locals.usuario as Usuario, permissao)) next();
-    else res.status(403).json({ error: 'Você não tem permissão para ver honorários.' });
+    else {
+      res.status(403).json({
+        error:
+          permissao === 'honorarios'
+            ? 'Você não tem permissão para ver honorários.'
+            : 'Você não tem permissão para isso.',
+      });
+    }
   };
 
 /** Clientes com parcela vencida, para as tarefas de cobrança. */
@@ -974,7 +983,18 @@ const verificarPeloCadastro = criarVerificadorDeAcesso({
   projectId: FIREBASE_PROJECT_ID,
   fluxo: painel?.fluxo ?? null,
   demo: painel?.demo ?? false,
+  equipe: lerTeamEmails(process.env.TEAM_EMAILS),
 });
+
+/** Processos do escritório. Independe do painel de tarefas. */
+const processos = painel?.demo
+  ? (await import('./src/server/demo.ts')).leitorDeProcessosDemo()
+  : criarLeitorDeProcessos({
+      planilhaId: process.env.PROCESSOS_SHEET_ID,
+      obterToken: () => getGoogleCloudWorkspaceAccessToken(),
+    });
+
+const processosLigados = Boolean(painel?.demo || String(process.env.PROCESSOS_SHEET_ID ?? '').trim());
 
 async function verificarAcesso(bearer: string | undefined) {
   try {
@@ -1256,6 +1276,39 @@ async function startServer() {
     });
   });
 
+  // Processos: leitura da planilha, com bloqueio por permissão a cada pedido.
+  app.get('/api/processos', requireAuthorizedUser, requirePermission('verProcessos'), async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const forcar = req.query.atualizar === '1';
+    if (
+      forcar &&
+      !enforceScopedRateLimit(
+        req,
+        res,
+        'processos-atualizar',
+        RATE_LIMIT_FORCE_REFRESH_MAX,
+        RATE_LIMIT_FORCE_REFRESH_WINDOW_MS,
+        'Muitas atualizações seguidas. Aguarde um minuto.'
+      )
+    ) {
+      return;
+    }
+    try {
+      const dados = await processos.ler({ forcar });
+      if (dados.falha) {
+        logCloudEvent('WARNING', 'Processos', 'Leitura falhou; mantida a anterior.', { erro: dados.falha });
+      }
+      res.json(dados);
+    } catch (err: unknown) {
+      const codigo = err instanceof ErroProcessos ? err.codigo : 'falhou';
+      const mensagem = err instanceof ErroProcessos ? err.message : 'A planilha de processos não pôde ser lida.';
+      if (codigo !== 'nao_configurada') {
+        logCloudEvent('ERROR', 'Processos', 'A planilha de processos não foi lida.', { codigo, erro: mensagem });
+      }
+      res.status(codigo === 'nao_configurada' ? 503 : 502).json({ error: mensagem, codigo });
+    }
+  });
+
   // Painel de tarefas
   const executarRotina = async (origem: string) => {
     const r = await painel!.rotina.executar();
@@ -1315,6 +1368,7 @@ async function startServer() {
         rotina: painel.rotina,
         versaoApp,
         log: (nivel, msg, extra) => logCloudEvent(nivel, 'Painel', msg, extra),
+        processos: () => processos.ler(),
         honorariosParaMigracao: async () =>
           (await getOrFetchServerWorkspaceSnapshot()).data.clients.map((c) => ({
             nome: c.fullName,
@@ -1665,6 +1719,9 @@ async function startServer() {
         },
         appsScript: {
           configured: appsCfg.ok,
+        },
+        processos: {
+          configured: processosLigados,
         },
         zapSign: {
           configured: Boolean(zapToken && zapToken !== 'MY_ZAPSIGN_API_TOKEN'),

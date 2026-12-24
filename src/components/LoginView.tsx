@@ -31,26 +31,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
         <div className="p-8 sm:p-10 space-y-6 text-center">
           <div className="flex flex-col items-center space-y-4">
             <BrandMark size="lg" />
-            <div className="space-y-1.5">
-              <h1 className="font-serif text-xl sm:text-2xl titulo-ouro font-bold tracking-tight">
-                Barreto Flow
-              </h1>
-              <p className="font-serif text-xs italic text-ink/70">
-                Compromisso com o Direito. Excelência no Resultado.
-              </p>
-            </div>
+            <h1 className="font-serif text-xl sm:text-2xl titulo-ouro font-bold tracking-tight">
+              Barreto Flow
+            </h1>
           </div>
 
           {status === 'checking' ? (
             <div className="flex flex-col items-center gap-3 py-6">
               <Loader2 className="h-6 w-6 animate-spin text-gold" />
-              <p className="text-xs font-medium text-ink/70">
-                Verificando sessão autorizada...
-              </p>
+              <p role="status" className="sr-only">Verificando acesso</p>
             </div>
           ) : (
             <div className="space-y-5">
-              {status === 'unauthorized' ? (
+              {status === 'unauthorized' && (
                 <div
                   role="alert"
                   data-testid="unauthorized-alert"
@@ -58,9 +51,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 >
                   <div className="flex items-center justify-center gap-2 text-red-800">
                     <ShieldAlert className="h-5 w-5 shrink-0" />
-                    <span className="text-[11px] font-semibold uppercase tracking-wider">
-                      Acesso Bloqueado
-                    </span>
+                    <span className="text-sm font-semibold">Acesso bloqueado</span>
                   </div>
                   <p className="text-sm font-bold leading-snug text-red-900">
                     {errorMessage || UNAUTHORIZED_USER_MESSAGE}
@@ -71,11 +62,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     </p>
                   )}
                 </div>
-              ) : (
-                <p className="text-sm leading-relaxed text-ink/75">
-                  Ambiente interno da Barreto Advocacia Especializada. Utilize
-                  uma conta Google autorizada para entrar.
-                </p>
               )}
 
               {aviso && !errorMessage && (
@@ -132,10 +118,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
           )}
         </div>
       </div>
-
-      <p className="mt-6 text-[11px] text-ink/55">
-        Barreto Advocacia Especializada · Acesso exclusivo à equipe autorizada
-      </p>
     </div>
   );
 };

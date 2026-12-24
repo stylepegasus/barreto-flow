@@ -1,6 +1,7 @@
 /** Chamadas do painel ao servidor, com renovação do login e erros em português. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RespostaPainel } from '../flow/contrato';
+import type { RespostaProcessos } from '../flow/processos';
 import { getFirebaseIdToken } from './googleAuth';
 
 export class ErroApi extends Error {
@@ -13,11 +14,11 @@ export class ErroApi extends Error {
   }
 }
 
-async function chamar(caminho: string, init: RequestInit): Promise<Response> {
+async function chamar(caminho: string, init: RequestInit, base = '/api/flow'): Promise<Response> {
   const ir = async (renovar: boolean) => {
     const token = await getFirebaseIdToken(renovar);
     if (!token) throw new ErroApi(401, 'Sua sessão terminou. Entre de novo.');
-    return fetch(`/api/flow${caminho}`, {
+    return fetch(`${base}${caminho}`, {
       ...init,
       cache: 'no-store',
       signal: AbortSignal.timeout(75_000),
@@ -48,6 +49,13 @@ export async function api<T = unknown>(caminho: string, corpo?: unknown, metodo?
   });
   if (!r.ok) throw await erroDe(r);
   return (await r.json()) as T;
+}
+
+/** Processos do escritório: não passam pelo painel de tarefas. */
+export async function lerProcessos(atualizar = false): Promise<RespostaProcessos> {
+  const r = await chamar(`/processos${atualizar ? '?atualizar=1' : ''}`, {}, '/api');
+  if (!r.ok) throw await erroDe(r);
+  return (await r.json()) as RespostaProcessos;
 }
 
 const INTERVALO_MS = 30_000;

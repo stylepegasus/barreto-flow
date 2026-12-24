@@ -1,6 +1,8 @@
 /** Dados fictícios para `npm run demo`. Nunca é carregado em produção. */
 import { CONFIG_PADRAO, EQUIPE_INICIAL, somarDiasUteis, type Caso, type EtapaId } from '../flow/dominio.ts';
+import { mapearProcessos } from '../flow/processos.ts';
 import type { Fluxo } from './fluxo.ts';
+import type { LeitorDeProcessos } from './processos.ts';
 
 function cnj(seq: number): string {
   const s = String(seq).padStart(7, '0');
@@ -81,4 +83,52 @@ export async function popularDemo(fluxo: Fluxo): Promise<void> {
   const p2 = await pub(a2.numeroProcesso!, 'Fixo os alimentos provisórios e designo audiência de conciliação. Texto fictício.', '2');
   if (p2) await fluxo.sugerir(p2.id, { tipos: ['decisao', 'audiencia'], trecho: 'Fixo os alimentos provisórios e designo audiência', motivo: 'Fixa alimentos e marca audiência.' });
   await pub(cnj(999_001), 'Intimem-se as partes para ciência. Texto fictício.', '3');
+}
+
+/** Processos fictícios no mesmo formato da planilha do escritório. */
+export function leitorDeProcessosDemo(): LeitorDeProcessos {
+  const cabecalho = [
+    'Nº', 'Processo', 'Cliente', 'UF', 'Classe', 'Órgão julgador / Serventia', 'Ajuizamento', 'Polo ativo', 'Polo passivo',
+    'Valor da causa (R$)', 'Atuação', 'Situação', 'Última movimentação', 'Observação', 'Extinção sem resolução do mérito',
+    'Reprotocolar?', 'Forma de entrada', 'Data da habilitação', 'Origem do cliente',
+  ];
+  const NOMES = ['Amanda', 'Beatriz', 'Camila', 'Daniela', 'Eduarda', 'Fernanda', 'Gabriela', 'Helena', 'Isabela', 'Juliana', 'Karina', 'Larissa', 'Mariana', 'Natália', 'Olívia', 'Patrícia'];
+  const CLASSES = ['Alimentos (Lei 5.478/68)', 'Alimentos (Lei 5.478/68)', 'Cumprimento de sentença de alimentos', 'Guarda', 'Alimentos (Lei 5.478/68)', 'Divórcio'];
+  const linha = (n: number, uf: string, orgao: string, op: { situacao?: string; reprotocolar?: string; extincao?: string; passivo?: boolean; habilitacao?: string; obs?: string } = {}) => {
+    const nome = `${NOMES[(n - 1) % NOMES.length]} ${n <= 14 ? 'Exemplo' : 'Modelo'}`;
+    const dia = `2026-${String(8 + (n % 5)).padStart(2, '0')}-${String(1 + ((n * 7) % 27)).padStart(2, '0')}`;
+    return [
+      n, cnj(700_000 + n), nome, uf, CLASSES[n % CLASSES.length], orgao, dia,
+      op.passivo ? 'Autor Fictício' : `Criança Fictícia ${n}`, op.passivo ? nome : 'Requerido Fictício',
+      n % 3 ? 4_800 + n * 120 : '', op.passivo ? 'Polo passivo' : 'Polo ativo', op.situacao ?? 'Em andamento',
+      `${dia.split('-').reverse().join('/')}: conclusos para decisão (fictício)`, op.obs ?? '', op.extincao ?? '',
+      op.reprotocolar ?? '', op.habilitacao ? 'Habilitação' : 'Ajuizamento', op.habilitacao ?? '', 'Anúncios (Meta Ads)',
+    ];
+  };
+  const sequencia = (de: number, ate: number, uf: string, orgao: string) =>
+    Array.from({ length: ate - de + 1 }, (_, i) => linha(de + i, uf, orgao));
+  const abas = [
+    {
+      nome: 'DF (PJe)',
+      linhas: [
+        cabecalho,
+        ...sequencia(1, 14, 'DF', '1ª Vara de Família (fictícia)'),
+        linha(15, 'DF', '2ª Vara de Família (fictícia)', { situacao: 'Extinto sem mérito', reprotocolar: 'Sim', extincao: 'Falta de documento (fictício)' }),
+        linha(16, 'DF', '2ª Vara de Família (fictícia)', { situacao: 'Sentenciado', obs: 'Acordo homologado (fictício)' }),
+        linha(17, 'DF', '3ª Vara de Família (fictícia)', { passivo: true, habilitacao: '2026-10-02' }),
+      ],
+    },
+    {
+      nome: 'GO (Projudi)',
+      linhas: [
+        cabecalho,
+        ...sequencia(18, 25, 'GO', 'Vara de Família (fictícia)'),
+        linha(26, 'GO', 'Vara de Família (fictícia)', { situacao: 'Arquivado' }),
+        linha(27, 'GO', 'Vara de Família (fictícia)', { situacao: 'Extinto sem mérito', reprotocolar: 'Conferir (desistência)', extincao: 'Desistência (fictícia)' }),
+      ],
+    },
+  ];
+  return {
+    ler: async () => ({ ...mapearProcessos(abas, () => null), arquivoEm: new Date().toISOString(), lidoEm: new Date().toISOString() }),
+  };
 }

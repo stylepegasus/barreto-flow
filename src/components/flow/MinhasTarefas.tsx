@@ -35,7 +35,6 @@ export function MinhasTarefas({ irPara }: { irPara: (tela: string) => void }) {
   return (
     <>
       <Titulo
-        sub={itens.length ? `${plural(itens.length, 'pendência', 'pendências')}. Urgentes primeiro; depois, as mais antigas.` : undefined}
         acao={pode('criarCaso') && <Botao variante="ouro" onClick={() => setNovo(true)}><Plus className="h-4 w-4" /> Novo caso</Botao>}
       >
         Minhas tarefas
@@ -54,7 +53,7 @@ export function MinhasTarefas({ irPara }: { irPara: (tela: string) => void }) {
       )}
 
       {itens.length === 0 ? (
-        <Vazio>Nada pendente com você. Quando um caso chegar, ele aparece aqui sozinho.</Vazio>
+        <Vazio>Nada pendente com você.</Vazio>
       ) : (
         <div className="grid items-start gap-5 xl:grid-cols-2">{itens.map((i) => <React.Fragment key={i.id}>{i.no}</React.Fragment>)}</div>
       )}
@@ -107,7 +106,7 @@ function CartaoCaso({ caso }: { caso: Caso }) {
       </div>
       <button type="button" onClick={() => abrirCaso(caso.id)} className="mt-3 block min-h-11 text-left">
         <h2 className="text-xl font-bold hover:text-gold-ink">{caso.cliente}</h2>
-        <p className="mt-0.5 text-sm text-ink/70">{caso.assunto}{caso.tipo === 'execucao' ? ' · cumprimento de sentença' : ''}</p>
+        <p className="mt-0.5 text-sm text-ink/70">{caso.assunto}{caso.tipo === 'execucao' ? ' (cumprimento de sentença)' : ''}</p>
       </button>
 
       <div className="mt-3 space-y-3">

@@ -19,7 +19,7 @@ export function Publicacoes() {
   return (
     <>
       <Titulo
-        sub={pode('distribuir') ? 'Nada vira tarefa sem a sua confirmação. O painel não calcula prazo legal.' : 'Só o Gilmar distribui. Aqui você acompanha a fila.'}
+        dica={pode('distribuir') ? 'Nada vira tarefa sem a sua confirmação. O painel não calcula prazo legal.' : 'Só o Gilmar distribui.'}
         acao={pode('distribuir') && (
           <div className="flex flex-wrap gap-2">
             {p.busca?.ligada && <Botao onClick={() => agir('/publicacoes/buscar', {}, { ok: 'Busca concluída.' })}><RefreshCw className="h-4 w-4" /> Buscar agora</Botao>}
@@ -79,7 +79,7 @@ function CartaoPublicacao({ pub }: { pub: Publicacao }) {
         <span className="text-xs text-ink/65">Disponibilizada em {dataBR(pub.dataDisponibilizacao)}</span>
       </div>
       <h2 className="mt-3 text-lg font-bold">{pub.cliente ?? 'Sem caso vinculado'}</h2>
-      <p className="text-sm tabular-nums text-ink/75">{pub.numeroProcesso}{pub.orgao ? ` · ${pub.orgao}` : ''}</p>
+      <p className="text-sm tabular-nums text-ink/75">{pub.numeroProcesso}{pub.orgao ? `, ${pub.orgao}` : ''}</p>
       {pub.trecho && (
         <div className="mt-4 rounded-xl border-l-2 border-gold bg-sunken px-4 py-3 text-sm">
           <p className="text-xs font-medium text-gold-ink">Sugestão do Claude: {pub.tiposSugeridos.map((t) => NOME_TIPO_PUBLICACAO[t]).join(' e ')}</p>

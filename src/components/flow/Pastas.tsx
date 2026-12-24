@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { FolderOpen } from 'lucide-react';
 import { ETAPAS, formatarProcesso, type EtapaId } from '../../flow/dominio';
 import { api } from '../../services/painelApi';
+import { Dica } from '../Dica';
 import { Alerta, Botao, Cartao, Etiqueta, LinkBotao, Marcar, Titulo, horaBR, linkPasta, plural, usarPainel } from './ui';
 
 export function Pastas() {
@@ -12,7 +13,7 @@ export function Pastas() {
   return (
     <>
       <Titulo
-        sub="Espelho das pastas do Drive. O painel cria, renomeia e move; nunca apaga."
+        dica="Espelho do Drive. O painel cria, renomeia e move; nunca apaga."
         acao={
           <div className="flex flex-wrap gap-2">
             {p.drive.raizId && <LinkBotao href={linkPasta(p.drive.raizId)}><FolderOpen className="h-4 w-4" /> Abrir no Drive</LinkBotao>}
@@ -23,7 +24,7 @@ export function Pastas() {
         Pastas no Drive
       </Titulo>
       <div className="mb-5 space-y-3">
-        {!p.drive.ligado && <Alerta>O Drive ainda não está ligado ao painel. As tarefas andam, mas as pastas não se movem sozinhas.</Alerta>}
+        {!p.drive.ligado && <Alerta>O Drive não está ligado ao painel. As pastas não se movem sozinhas.</Alerta>}
         {v && v.divergencias.length > 0 && (
           <Alerta tom="perigo">
             <p className="font-semibold">{plural(v.divergencias.length, 'pasta está', 'pastas estão')} fora do lugar. Alguém moveu por fora do painel.</p>
@@ -110,8 +111,7 @@ function Migracao() {
 
   return (
     <Cartao className="mt-6">
-      <h2 className="text-lg font-bold">Preparar e importar</h2>
-      <p className="mt-1 text-sm text-ink/70">Teste primeiro em uma cópia da pasta. Os dois passos mostram o que vai acontecer antes de fazer.</p>
+      <h2 className="flex items-center gap-2 text-lg font-bold">Preparar e importar <Dica texto="Teste primeiro em uma cópia da pasta. Os dois passos mostram o resultado antes de gravar." /></h2>
       <div className="mt-4 flex flex-wrap gap-2">
         <Botao onClick={async () => { const r = await buscar<{ plano: NonNullable<typeof plano> }>('/drive/estrutura'); if (r) setPlano(r.plano); }}>1. Ver ajustes nas pastas</Botao>
         <Botao onClick={simular}>2. Simular importação dos casos</Botao>
@@ -143,7 +143,7 @@ function Migracao() {
                   <input aria-label="Número do processo" className="campo tabular-nums" placeholder="Número do processo" value={l.numeroProcesso ?? ''} onChange={(e) => mudar(l.pastaDriveId, { numeroProcesso: e.target.value })} onBlur={() => mudar(l.pastaDriveId, { numeroProcesso: formatarProcesso(l.numeroProcesso ?? '') ?? l.numeroProcesso })} />
                   <Marcar marcado={l.urgente} onChange={(urgente) => mudar(l.pastaDriveId, { urgente })}>Urgente</Marcar>
                 </div>
-                <p className="mt-2 text-xs text-ink/65">Pasta “{l.nomePasta}” em {l.pastaAtual}{l.avisos.length ? ` · avisos: ${l.avisos.join(', ')}` : ''}</p>
+                <p className="mt-2 text-xs text-ink/65">Pasta “{l.nomePasta}” em {l.pastaAtual}{l.avisos.length ? `. Avisos: ${l.avisos.join(', ')}` : ''}</p>
                 {l.alertas.map((a) => <p key={a} className="mt-1 text-xs text-amber-800">{a}</p>)}
               </li>
             ))}

@@ -1,12 +1,11 @@
+import { Titulo } from './flow/ui';
 import { descreverExcecao, podeCobrar } from '../utils/honorariosLogic';
 import React, { useEffect, useState } from 'react';
 import {
-  AlertCircle,
   CalendarClock,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Clock,
   MessageCircle,
 } from 'lucide-react';
 import {
@@ -109,23 +108,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between border-b border-ink/12 pb-5">
-        <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-ink">
-            Calendário de Cobranças
-          </h1>
-          <p className="mt-1.5 text-sm text-ink/70 flex items-center gap-2">
-            <Clock className="h-4 w-4 text-gold-ink shrink-0" />
-            <span>
-              Mostrando apenas os dias com clientes para cobrar · Horário padrão:{' '}
-              <strong className="font-semibold text-ink tabular-nums">
-                13h30 às 14h30
-              </strong>
-            </span>
-          </p>
-        </div>
-
-        {/* Month Selector */}
+      <Titulo
+        acao={
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
@@ -147,17 +131,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             <ChevronRight className="h-4 w-4" />
           </button>
         </div>
-      </div>
+        }
+      >
+        Cobranças
+      </Titulo>
 
       {billingDays.length === 0 ? (
         <div className="rounded-xl border border-ink/12 bg-card p-12 text-center">
           <CalendarClock className="mx-auto h-9 w-9 text-gold-ink" />
-          <h2 className="mt-4 font-serif text-lg font-bold text-ink">
-            Nenhuma cobrança agendada em {MONTH_NAMES_PT[viewMonth - 1]}
-          </h2>
-          <p className="mt-1.5 text-sm text-ink/65">
-            Navegue para outro mês para visualizar os dias de vencimento.
-          </p>
+          <p className="mt-4 text-sm text-ink/75">Nenhuma cobrança em {MONTH_NAMES_PT[viewMonth - 1].toLowerCase()}.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
@@ -167,11 +149,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <span className="tabular-nums">
                 {billingDays.length}{' '}
                 {billingDays.length === 1
-                  ? 'dia com vencimento no mês'
-                  : 'dias com vencimento no mês'}
+                  ? 'dia com cobrança'
+                  : 'dias com cobrança'}
               </span>
               <span className="tabular-nums">
-                Total previsto no mês:{' '}
+                Total do mês:{' '}
                 <strong className="text-ink">
                   {formatCurrencyBRL(monthTotal)}
                 </strong>
@@ -210,7 +192,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         }`}
                       >
                         {getWeekdayLabel(day.dateISO)}
-                        {isToday ? ' · Hoje' : ''}
+                        {isToday ? ', hoje' : ''}
                       </span>
 
                       {day.overdueCount > 0 ? (
@@ -230,20 +212,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                         >
                           Tudo quitado
                         </span>
-                      ) : (
-                        <span
-                          className={`text-xs font-medium ${
-                            isSelected ? 'text-white/80' : 'text-ink/55'
-                          }`}
-                        >
-                          13h30–14h30
-                        </span>
-                      )}
+                      ) : null}
                     </div>
 
                     <p className="mt-2 font-serif text-lg font-bold tabular-nums">
                       {String(day.dayOfMonth).padStart(2, '0')} de{' '}
-                      {MONTH_NAMES_PT[viewMonth - 1]}
+                      {MONTH_NAMES_PT[viewMonth - 1].toLowerCase()}
                     </p>
 
                     <p
@@ -253,7 +227,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           : 'bg-sunken text-ink/85'
                       }`}
                     >
-                      Dia {day.dayOfMonth} • {clientLabel} •{' '}
+                      {clientLabel},{' '}
                       {formatCurrencyCompactBRL(day.totalAmount)}
                     </p>
                   </button>
@@ -270,19 +244,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             {selectedDay ? (
               <div>
                 <div className="border-b border-ink/12 pb-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-serif text-xl font-bold text-ink tabular-nums">
-                      Dia {String(selectedDay.dayOfMonth).padStart(2, '0')} —{' '}
-                      {MONTH_NAMES_PT[viewMonth - 1]}
-                    </h2>
-                    <span className="text-xs font-semibold text-gold-ink tabular-nums whitespace-nowrap">
-                      13h30 às 14h30
-                    </span>
-                  </div>
+                  <h2 className="font-serif text-xl font-bold text-ink tabular-nums">
+                    {String(selectedDay.dayOfMonth).padStart(2, '0')} de {MONTH_NAMES_PT[viewMonth - 1].toLowerCase()}
+                  </h2>
                   <p className="mt-1 text-sm text-ink/70 tabular-nums">
                     {selectedDay.clientCount}{' '}
-                    {selectedDay.clientCount === 1 ? 'cliente' : 'clientes'} ·
-                    Total do dia:{' '}
+                    {selectedDay.clientCount === 1 ? 'cliente' : 'clientes'},{' '}
                     <strong className="font-semibold text-ink">
                       {formatCurrencyBRL(selectedDay.totalAmount)}
                     </strong>
@@ -303,7 +270,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             </p>
                             <p className="mt-0.5 text-xs text-ink/65 tabular-nums">
                               Parcela {item.installmentNumber}/
-                              {item.totalInstallments} ·{' '}
+                              {item.totalInstallments},{' '}
                               <span
                                 className={`font-semibold ${
                                   isPaid
@@ -347,7 +314,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               className="inline-flex items-center gap-1.5 rounded-lg bg-solid px-3 py-1.5 text-xs font-medium text-white hover:bg-solid/90 whitespace-nowrap shrink-0"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5 text-gold-bright" />
-                              Quitar Parcela
+                              Paga
                             </button>
                             <button
                               type="button"
@@ -356,7 +323,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                               className="inline-flex items-center gap-1.5 rounded-lg border border-ink/20 bg-card px-3 py-1.5 text-xs font-medium text-ink hover:bg-sunken whitespace-nowrap shrink-0"
                             >
                               <CalendarClock className="h-3.5 w-3.5 text-ink/65" />
-                              Alterar Data
+                              Mudar data
                             </button>
                             {podeCobrar(item.status) && <button
                               type="button"
@@ -376,12 +343,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             {descreverExcecao(item)}
                           </p>
                         )}
-                        {isOverdue && !item.excecao && (
-                          <p className="mt-2 flex items-center gap-1.5 text-[11px] text-red-700 tabular-nums">
-                            <AlertCircle className="h-3 w-3 shrink-0" />
-                            Vencimento original: {formatDateBR(item.dueDate)}
-                          </p>
-                        )}
                       </div>
                     );
                   })}
@@ -389,7 +350,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </div>
             ) : (
               <p className="text-sm text-ink/65">
-                Selecione um dia ao lado para ver as cobranças.
+                Escolha um dia.
               </p>
             )}
           </aside>

@@ -1,3 +1,6 @@
+import { limiteParaLancar } from '../utils/conferencia';
+import { Titulo } from './flow/ui';
+import { Dica } from './Dica';
 import { dataDeCobranca, descreverExcecao } from '../utils/honorariosLogic';
 import React, { useEffect, useState } from 'react';
 import {
@@ -132,8 +135,14 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const canceledCount = clients.filter((c) => c.isCanceled).length;
   const activeClientsCount = clients.length - canceledCount;
 
+  // Parcela distante sem evento não é pendência: a Conferência a lista à parte.
+  const limiteAgenda = limiteParaLancar(todayISO);
   const getClientWarnings = (client: EnrichedClientCase): ClientSyncWarning[] =>
-    client.syncWarnings ?? healthReport?.warningsByClientId[client.id] ?? [];
+    (client.syncWarnings ?? healthReport?.warningsByClientId[client.id] ?? []).filter((w) => {
+      if (w.code !== 'MISSING_CALENDAR_EVENT') return true;
+      const parcela = client.installments.find((i) => i.id === w.installmentId);
+      return !parcela || dataDeCobranca(parcela) <= limiteAgenda;
+    });
 
   const effectiveParseIssues =
     parseIssues.length > 0 ? parseIssues : (healthReport?.parseIssues ?? []);
@@ -196,16 +205,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between border-b border-ink/12 pb-5">
-        <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-ink">
-            Clientes & Processos
-          </h1>
-          <p className="mt-1.5 text-sm text-ink/70">
-            Acompanhe a etapa no Google Drive, valores contratados e parcelas de
-            cada cliente.
-          </p>
-        </div>
+      <Titulo
+        acao={
         <div className="flex flex-wrap items-center gap-3">
           {onRefreshZapSign && (
             <button
@@ -230,12 +231,15 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             </button>
           )}
           <p className="text-xs font-medium text-ink/65 tabular-nums whitespace-nowrap">
-            Exibindo {filtered.length} de{' '}
+            {filtered.length} de{' '}
             {showCanceled ? clients.length : activeClientsCount}{' '}
             {showCanceled ? 'clientes' : 'clientes ativos'}
           </p>
         </div>
-      </div>
+        }
+      >
+        Clientes e contratos
+      </Titulo>
 
       {/* Discrete ZapSign Audit Banner (only active contracts missing from spreadsheet, excluding ignored folders) */}
       {auditItems.length > 0 && (
@@ -246,24 +250,13 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
               <FileSignature className="mt-0.5 h-4 w-4 text-gold-ink shrink-0" />
-              <div>
-                <h2 className="font-serif text-sm font-bold text-ink">
-                  {auditItems.length}{' '}
-                  {auditItems.length === 1
-                    ? 'contrato assinado no ZapSign sem cadastro na planilha'
-                    : 'contratos assinados no ZapSign sem cadastro na planilha'}
-                </h2>
-                <p className="mt-0.5 text-xs text-ink/70">
-                  Coligação soberana Planilha × Google Drive (&ldquo;Clientes
-                  Tráfego Pago&rdquo;) × Google Calendar × ZapSign (deduplicado
-                  por cliente, somente status Assinado, excluindo pastas ZZ -
-                  Encerrados, Docs Faltavam e Fechados do Escritório
-                  {proceduralZapSignCount > 0
-                    ? `; ${proceduralZapSignCount} documento(s) processuais separados`
-                    : ''}
-                  ).
-                </p>
-              </div>
+              <h2 className="flex items-center gap-2 font-serif text-sm font-bold text-ink">
+                {auditItems.length} {auditItems.length === 1 ? 'contrato assinado' : 'contratos assinados'} no ZapSign fora da planilha
+                <Dica
+                  sobre="contratos do ZapSign"
+                  texto={`Um por cliente, sem as pastas de encerrados.${proceduralZapSignCount > 0 ? ` ${proceduralZapSignCount} documentos processuais ficaram de fora.` : ''}`}
+                />
+              </h2>
             </div>
 
             <button
@@ -312,12 +305,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         )}
                         {phoneLabel && (
                           <span className="text-[10px] text-ink/65 tabular-nums">
-                            · {phoneLabel}
+                            {phoneLabel}
                           </span>
                         )}
                         {signedDateLabel && (
                           <span className="text-[10px] text-ink/65 tabular-nums">
-                            · Assinado em {signedDateLabel}
+                            Assinado em {signedDateLabel}
                           </span>
                         )}
                       </div>
@@ -393,32 +386,18 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-2.5">
               <ShieldAlert className="mt-0.5 h-4 w-4 text-gold-ink shrink-0" />
-              <div>
-                <p className="font-semibold text-ink">
-                  Integridade da sincronização (Planilha SSOT × Drive × Calendar)
-                </p>
-                <p className="mt-0.5 text-ink/70">
-                  {[
-                    clientsWithWarningsCount > 0
-                      ? `${clientsWithWarningsCount} ${
-                          clientsWithWarningsCount === 1
-                            ? 'cliente com alerta operacional'
-                            : 'clientes com alertas operacionais'
-                        }`
-                      : null,
-                    effectiveParseIssues.length > 0
-                      ? `${effectiveParseIssues.length} ${
-                          effectiveParseIssues.length === 1
-                            ? 'célula da planilha com erro de data/valor isolada'
-                            : 'células da planilha com erro de data/valor isoladas'
-                        }`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  .
-                </p>
-              </div>
+              <p className="font-semibold text-ink">
+                {[
+                  clientsWithWarningsCount > 0
+                    ? `${clientsWithWarningsCount} ${clientsWithWarningsCount === 1 ? 'cliente com pendência' : 'clientes com pendência'}`
+                    : null,
+                  effectiveParseIssues.length > 0
+                    ? `${effectiveParseIssues.length} ${effectiveParseIssues.length === 1 ? 'célula com erro na planilha' : 'células com erro na planilha'}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' e ')}
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -434,8 +413,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   }`}
                 >
                   {onlyWithWarnings
-                    ? 'Exibindo apenas com alertas'
-                    : `Filtrar com alertas (${clientsWithWarningsCount})`}
+                    ? 'Mostrar todos'
+                    : 'Mostrar só esses'}
                 </button>
               )}
               {effectiveParseIssues.length > 0 && (
@@ -471,11 +450,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   <span className="font-medium text-ink">
                     {issue.clientName}{' '}
                     <span className="font-normal text-ink/60">
-                      ({issue.scope} · campo "{issue.field}")
+                      ({issue.scope}, campo {issue.field})
                     </span>
                   </span>
                   <span className="text-ink/75 tabular-nums">
-                    Valor "{issue.rawValue || 'vazio'}" — {issue.reason}
+                    "{issue.rawValue || 'vazio'}": {issue.reason}
                   </span>
                 </li>
               ))}
@@ -558,10 +537,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
         {canceledCount > 0 && (
           <div className="mt-3 flex items-center justify-between border-t border-ink/10 pt-3 text-xs text-ink/70">
-            <span>
-              Clientes cancelados/desistentes ficam ocultos por padrão para manter a carteira ativa limpa.
-            </span>
-            <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-ink whitespace-nowrap shrink-0 ml-3">
+            <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-ink whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={showCanceled}
@@ -578,12 +554,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       {/* Clients List */}
       {filtered.length === 0 ? (
         <div className="rounded-xl border border-ink/12 bg-card p-12 text-center">
-          <p className="font-serif text-lg font-bold text-ink">
-            Nenhum cliente encontrado
-          </p>
-          <p className="mt-1.5 text-sm text-ink/65">
-            Ajuste os filtros de etapa, modalidade ou limpe o campo de busca.
-          </p>
+          <p className="text-sm text-ink/75">Nenhum cliente com estes filtros.</p>
           <button
             type="button"
             onClick={() => {
@@ -648,8 +619,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 key={client.id}
                 className="rounded-xl border border-ink/12 bg-card overflow-hidden"
               >
-                <div className="p-5">
-                  <div className="flex flex-col gap-4 2xl:flex-row 2xl:items-center 2xl:justify-between 2xl:gap-6">
+                <div className="px-5 py-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
                     {/* Client Info */}
                     <div className="flex-1 min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -657,20 +628,18 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           {client.fullName}
                         </h2>
                         <span className={`text-xs font-semibold ${situacaoColor}`}>
-                          · {totals.situacao}
+                          {totals.situacao}
                         </span>
                       </div>
                       <p
                         className="text-xs text-ink/70 truncate"
-                        title={`${client.caseType}${client.processNumber ? ` · Processo ${client.processNumber}` : ''}`}
+                        title={`${client.caseType}${client.processNumber ? `, processo ${client.processNumber}` : ''}`}
                       >
                         {client.caseType}
                         {client.processNumber
-                          ? ` · Processo ${client.processNumber}`
+                          ? `, processo ${client.processNumber}`
                           : ''}
-                      </p>
-                      <p className="text-xs text-ink/60">
-                        {client.driveStage} · {client.modality}
+                        . {client.driveStage}, {client.modality.toLowerCase()}
                       </p>
                       {latestZapSignDoc && (
                         <p
@@ -681,7 +650,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             <FileSignature className="h-3.5 w-3.5 text-gold-ink" />
                             Assinado no ZapSign
                             {formatZapSignDateBR(latestZapSignDoc.signedAt)
-                              ? ` · ${formatZapSignDateBR(latestZapSignDoc.signedAt)}`
+                              ? ` em ${formatZapSignDateBR(latestZapSignDoc.signedAt)}`
                               : ''}
                           </span>
                           {safeZapSignPdfHref && (
@@ -722,8 +691,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             >
                               <CalendarDays className="h-3 w-3 text-amber-700" />
                               {calendarWarnings.length === 1
-                                ? '1 parcela sem evento no Calendar'
-                                : `${calendarWarnings.length} parcelas sem evento no Calendar`}
+                                ? '1 parcela fora da agenda'
+                                : `${calendarWarnings.length} parcelas fora da agenda`}
                             </span>
                           )}
                           {calendarDivergences.length > 0 && (
@@ -735,8 +704,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             >
                               <CalendarDays className="h-3 w-3 text-amber-700" />
                               {calendarDivergences.length === 1
-                                ? '1 divergência no Calendar'
-                                : `${calendarDivergences.length} divergências no Calendar`}
+                                ? '1 divergência na agenda'
+                                : `${calendarDivergences.length} divergências na agenda`}
                             </span>
                           )}
                           {sheetRowWarnings.length > 0 && (
@@ -757,31 +726,16 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     </div>
 
                     {/* Financial Summary */}
-                    <div className="grid grid-cols-3 gap-4 border-t border-ink/10 pt-3 2xl:w-[348px] 2xl:shrink-0 2xl:border-t-0 2xl:pt-0">
-                      <div>
-                        <p className="text-[11px] text-ink/60 whitespace-nowrap">
-                          Total contratado
-                        </p>
-                        <p className="mt-0.5 text-sm font-semibold text-ink tabular-nums whitespace-nowrap">
-                          {formatCurrencyBRL(totals.totalContratado)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-ink/60 whitespace-nowrap">
-                          Total pago
-                        </p>
-                        <p className="mt-0.5 text-sm font-semibold text-emerald-800 tabular-nums whitespace-nowrap">
-                          {formatCurrencyBRL(totals.totalPago)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-ink/60 whitespace-nowrap">
-                          Saldo restante
-                        </p>
-                        <p className="mt-0.5 text-sm font-semibold text-ink tabular-nums whitespace-nowrap">
-                          {formatCurrencyBRL(totals.saldoRestante)}
-                        </p>
-                      </div>
+                    <div className="tabular-nums lg:w-48 lg:shrink-0 lg:text-right">
+                      <p className="text-sm font-semibold text-ink">
+                        {totals.saldoRestante > 0
+                          ? `Falta ${formatCurrencyBRL(totals.saldoRestante)}`
+                          : 'Nada a receber'}
+                      </p>
+                      <p className="mt-0.5 text-xs text-ink/60">
+                        Pago {formatCurrencyBRL(totals.totalPago)} de{' '}
+                        {formatCurrencyBRL(totals.totalContratado)}
+                      </p>
                     </div>
 
                     {/* Actions */}
@@ -794,8 +748,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                           className="inline-flex items-center gap-1.5 rounded-lg border border-ink/20 bg-card px-3 py-2 text-xs font-medium text-ink hover:bg-sunken whitespace-nowrap shrink-0"
                         >
                           <FolderOpen className="h-3.5 w-3.5 text-gold-ink" />
-                          Pasta no Drive
-                          <ExternalLink className="h-3 w-3 opacity-60" />
+                          Pasta
                         </a>
                       )}
                       <button
@@ -810,7 +763,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         }`}
                       >
                         <FileText className="h-3.5 w-3.5 text-gold-ink" />
-                        <span>Documentos no Drive ({driveFiles.length})</span>
+                        <span>Documentos ({driveFiles.length})</span>
                         {isDocsExpanded ? (
                           <ChevronUp className="h-3.5 w-3.5 text-gold-ink" />
                         ) : (
@@ -844,18 +797,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     className="border-t border-ink/12 bg-sunken/85 px-5 py-4"
                     data-testid={`client-drive-docs-${client.id}`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                      <h3 className="font-serif text-sm font-bold text-ink">
-                        Documentos no Drive ({driveFiles.length})
-                      </h3>
-                      <span className="text-[11px] text-ink/65">
-                        Leitura direta sob demanda · Somente Leitura
-                      </span>
-                    </div>
-
                     {driveFiles.length === 0 ? (
                       <p className="text-xs text-ink/65 py-1.5">
-                        Nenhum arquivo listado dentro desta pasta do Google Drive.
+                        Nenhum arquivo na pasta.
                       </p>
                     ) : (
                       <ul className="divide-y divide-ink/10 rounded-lg border border-ink/12 bg-card">
@@ -880,7 +824,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                   <p className="mt-0.5 text-[11px] text-ink/60 tabular-nums">
                                     {formatDriveMimeLabel(file.mimeType)}
                                     {updatedLabel
-                                      ? ` · Atualizado em ${updatedLabel}`
+                                      ? `, de ${updatedLabel}`
                                       : ''}
                                   </p>
                                 </div>
@@ -927,8 +871,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
                     {client.installments.length === 0 ? (
                       <p className="text-xs text-ink/65 py-2">
-                        Contrato vinculado exclusivamente ao êxito final do processo
-                        (30%), sem parcelas mensais cadastradas.
+                        Contrato de êxito (30%), sem parcelas mensais.
                       </p>
                     ) : (
                       <div className="overflow-x-auto">
@@ -978,11 +921,10 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                       inst.id
                                     ) && (
                                       <span
-                                        title="Parcela pendente na planilha sem evento correspondente no Google Calendar."
                                         className="ml-2 inline-flex items-center gap-1 rounded border border-amber-700/25 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-900"
                                       >
                                         <CalendarDays className="h-2.5 w-2.5 text-amber-700" />
-                                        Sem evento no Calendar
+                                        Fora da agenda
                                       </span>
                                     )}
                                   </td>
@@ -1035,7 +977,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                           className="inline-flex items-center gap-1 rounded border border-ink/20 bg-card px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-ink/5 whitespace-nowrap shrink-0"
                                         >
                                           <CalendarClock className="h-3 w-3" />
-                                          Alterar Data
+                                          Mudar data
                                         </button>
                                       </div>
                                     ) : (

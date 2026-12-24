@@ -48,6 +48,7 @@ import {
   type TipoTarefa,
   type Usuario,
 } from '../flow/dominio.ts';
+import { destinoNoPainel, type Processo } from '../flow/processos.ts';
 import type { Armazem, Transacao } from './armazem.ts';
 import { GerenteDePastas, normalizar } from './drive.ts';
 
@@ -138,6 +139,17 @@ export interface RespostaAcao {
   pastaDe: string | null;
   pastaPara: string | null;
   desfazivel: boolean;
+}
+
+export interface LinhaProcesso {
+  id: string;
+  numero: string;
+  cliente: string;
+  classe: string;
+  tipo: TipoCaso;
+  etapa: EtapaId | null;
+  situacao: 'novo' | 'ja_no_painel' | 'conferir';
+  motivo?: string;
 }
 
 export interface LinhaMigracao {
@@ -1417,6 +1429,63 @@ export class Fluxo {
       else ignorados += 1;
     }
     return { criados, ignorados };
+  }
+
+  // ------------------------------------------- Planilha de processos → painel
+
+  /** Mostra o que entraria no painel. Não grava nada. */
+  async simularProcessos(ator: Usuario, processos: Processo[]): Promise<LinhaProcesso[]> {
+    this.exigir(ator, 'configurar');
+    const casos = await this.db.listar<Caso>('casos');
+    const numeros = new Set(casos.map((c) => c.numeroProcesso).filter(Boolean));
+    const semNumero = new Set(casos.filter((c) => !c.numeroProcesso && c.etapa !== 'encerrado').map((c) => normalizar(c.cliente)));
+    const vistos = new Set<string>();
+    return processos.map((p) => {
+      const { etapa, tipo, motivo } = destinoNoPainel(p);
+      const linha = { id: p.id, numero: p.numero, cliente: p.cliente, classe: p.classe, tipo };
+      if (p.numero && numeros.has(p.numero)) return { ...linha, etapa: null, situacao: 'ja_no_painel' as const };
+      if (!etapa) return { ...linha, etapa: null, situacao: 'conferir' as const, motivo };
+      if (vistos.has(p.numero)) return { ...linha, etapa: null, situacao: 'conferir' as const, motivo: 'Número repetido na planilha.' };
+      vistos.add(p.numero);
+      if (semNumero.has(normalizar(p.cliente))) {
+        return { ...linha, etapa: null, situacao: 'conferir' as const, motivo: 'Este cliente já tem um caso sem número no painel. Informe o número lá.' };
+      }
+      return { ...linha, etapa, situacao: 'novo' as const };
+    });
+  }
+
+  /** Cadastra os processos aprovados. Relê a planilha no servidor: a tela só manda quais. */
+  async importarProcessos(ator: Usuario, processos: Processo[], ids: unknown): Promise<{ criados: number; ignorados: number }> {
+    this.exigir(ator, 'configurar');
+    if (!Array.isArray(ids) || !ids.length || ids.length > 50) throw new ErroFluxo(400, 'Envie de 1 a 50 processos por vez.');
+    const pedidos = new Set(ids.map(String));
+    const novos = (await this.simularProcessos(ator, processos)).filter((l) => l.situacao === 'novo' && pedidos.has(l.id));
+    const cfg = await this.config();
+    const hoje = this.hoje();
+    let criados = 0;
+    for (const l of novos) {
+      const caso = this.casoBase({
+        id: idSeguro(`p-${l.numero.replace(/\D/g, '')}`),
+        cliente: texto(l.cliente, 160),
+        telefone: '',
+        assunto: texto(l.classe, 120) || 'Alimentos',
+        etapa: l.etapa!,
+        tipo: l.tipo,
+        numeroProcesso: l.numero,
+        pastaDriveId: null,
+        cfg,
+        hoje,
+      });
+      const criou = await this.db.transacao(async (tx) => {
+        if (await tx.ler('casos', caso.id)) return false;
+        if ((await tx.buscar<Caso>('casos', 'numeroProcesso', l.numero)).length) return false;
+        this.gravarCaso(tx, caso, true);
+        this.historico(tx, ator, { casoId: caso.id, cliente: caso.cliente, acao: 'migrar', texto: `Cadastrou ${caso.cliente} a partir da planilha de processos`, para: l.etapa });
+        return true;
+      });
+      if (criou) criados += 1;
+    }
+    return { criados, ignorados: pedidos.size - criados };
   }
 
   // ------------------------------------------------------------- Rotina diária

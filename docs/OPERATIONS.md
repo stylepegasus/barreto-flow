@@ -21,6 +21,7 @@ Documento operacional de produção do **Barreto Flow — Barreto Advocacia Espe
 
 Consulte [`.env.example`](../.env.example) para o modelo completo. Em produção no Cloud Run estão configuradas:
 - **Obrigatórias:** `GEMINI_API_KEY`, `ZAPSIGN_API_TOKEN`, `APPS_SCRIPT_URL`, `APPS_SCRIPT_SECRET`, `AUTHORIZED_EMAILS`, `NODE_ENV=production` (e `PORT=8080` injetado pelo Cloud Run).
+- **Planilhas e agenda:** `PROCESSOS_SHEET_ID`, `CONTROLE_PAULO_BAMBU_SHEET_ID`, `GOOGLE_CALENDAR_ID`.
 - **Recomendadas:** `FIREBASE_PROJECT_ID`, `APP_URL`.
 
 ## 3. Autenticação, Domínios Autorizados e OAuth
@@ -100,6 +101,14 @@ O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspac
 - **Honorários exigem permissão** no servidor; os clientes fictícios saíram da produção (falha de leitura mostra o erro e nenhum número).
 - **Login** pede só a identidade; Sheets, Drive e Agenda são pedidos apenas na conexão manual.
 - **Identidade visual** do Brand Kit, com tema escuro (padrão) e claro.
+
+### 2026-12-24 — 2ª etapa: Processos na entrada, Honorários à parte e telas limpas
+- **Entrada:** o app abre em Processos, lido da planilha "Alimentos - Painel" (`PROCESSOS_SHEET_ID`). Detalhes em [PAINEL.md](PAINEL.md).
+- **Honorários:** um item do menu, com Resumo, Cobranças, Clientes e contratos, Metas e Conexões dentro. Sem a permissão `honorarios` o item não aparece e o servidor responde 403 em cada endereço.
+- **Acesso com o painel desligado:** quem está em `AUTHORIZED_EMAILS` vê processos e honorários. Mantenha nela só Gilmar, Paulo e Luis. `TEAM_EMAILS`, se preenchida, só restringe.
+- **Conferência:** uma faixa no Resumo substitui os três avisos antigos: Bambu, Drive e Agenda conferidos ou não, e a lista do que falta fazer. "Conferida" só aparece com leitura completa; o motivo da falha fica sempre visível. Parcela sem evento na agenda só vira pendência a 30 dias do vencimento. Regra em `src/utils/conferencia.ts`.
+- **Abatimento:** o total oficial não muda. "A cobrar" desconta o que o Bambu mostra pago à espera de baixa e o que está fora da cobrança. O item some da lista quando a planilha de origem é corrigida.
+- **Textos:** slogans e explicações saíram. Regra complexa fica no "!" (`src/components/Dica.tsx`). Falha e aviso que muda decisão nunca vão para o "!".
 
 ### 2026-12-24 — Planilha "Honorários - Controle Paulo e Bambu"
 - **Ordem de leitura:** 1º planilha oficial, 2º controle, 3º Drive, 4º Calendar.

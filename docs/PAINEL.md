@@ -13,7 +13,7 @@ Abra `http://localhost:8080/?demo=gilmar`. Troque o nome por `paulo`, `luis`, `c
 
 ## 2. Instalar
 
-1. Junte este código na `main`. O Cloud Build publica sozinho. Até o passo 2, o app continua só com honorários.
+1. Junte este código na `main`. O Cloud Build publica sozinho. Até o passo 2, o app fica com Processos e Honorários.
 2. No Cloud Shell do projeto, clone o repositório e rode `bash scripts/configurar-gcp.sh`. Ele mostra o plano antes de agir.
 3. Entre com a conta do Gilmar e confira a tela **Equipe e regras**.
 
@@ -34,6 +34,17 @@ Ligue uma por vez, com `gcloud run services update barreto-flow-git --region=sou
 | Cobrança | `COBRANCA_TAREFAS=true` | Cria tarefa para parcelas em atraso da planilha. |
 
 Leitura rápida da planilha: compartilhe a planilha, a pasta e a agenda como **Leitor** com a conta de serviço. O servidor já pede os escopos próprios de Sheets, Drive e Agenda; `cloud-platform` sozinho não basta.
+
+### Processos
+
+É a tela de entrada. Lê o arquivo "Alimentos - Painel" (`PROCESSOS_SHEET_ID`), em Excel ou Planilha Google, compartilhado como **Leitor** com a conta de serviço. Não depende do painel ligado e nunca grava no arquivo.
+
+- **O que lê:** toda aba visível com as colunas Processo, Cliente e Situação. O nome da aba vira o filtro de tribunal. As demais colunas são opcionais e achadas pelo nome, em qualquer ordem.
+- **Nada some:** número incompleto, repetido ou data ilegível entra na lista com alerta. Aba de processos sem coluna obrigatória vira aviso.
+- **Falha:** mostra o erro. Se já havia leitura boa, mantém a anterior com aviso. Se o acesso foi retirado, não mostra nada. Nunca usa dado de exemplo.
+- **Quem vê:** Gilmar, Paulo e Luis (permissão `verProcessos`). A equipe trabalha pelas próprias tarefas.
+
+Com o painel ligado, o Gilmar usa **Processos → Levar ao painel** para cadastrar o acervo. Em andamento e sentenciado entram como ativos; extinto e arquivado, como encerrados. Não cria tarefa, não toca no Drive e não duplica número. Processo a reprotocolar não entra: abra um caso novo, porque terá minuta e protocolo próprios.
 
 ### Trazer os casos do Drive
 

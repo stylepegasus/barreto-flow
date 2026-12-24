@@ -87,6 +87,9 @@ export interface WorkspaceRuntimeStatus {
     appsScript: {
       configured: boolean;
     };
+    processos?: {
+      configured: boolean;
+    };
     zapSign: {
       configured: boolean;
     };

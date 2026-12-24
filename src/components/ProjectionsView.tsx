@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
+import { Titulo } from './flow/ui';
+import { Dica } from './Dica';
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -46,17 +47,17 @@ const PRESET_OPTIONS: Array<{
   {
     id: 'conservador',
     label: 'Conservador',
-    subtitle: 'R$ 2.500/mês · 8% conv.',
+    subtitle: 'R$ 2.500 por mês, fecha 8%',
   },
   {
     id: 'meta',
-    label: 'Meta Escritório',
-    subtitle: 'R$ 4.500/mês · 12% conv.',
+    label: 'Meta',
+    subtitle: 'R$ 4.500 por mês, fecha 12%',
   },
   {
     id: 'expansao',
     label: 'Expansão',
-    subtitle: 'R$ 8.500/mês · 15% conv.',
+    subtitle: 'R$ 8.500 por mês, fecha 15%',
   },
 ];
 
@@ -137,27 +138,11 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-ink/12 pb-5">
-        <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-ink">
-            Metas &amp; Projeções
-          </h1>
-          <p className="mt-1.5 text-sm text-ink/70">
-            Compare metas mensais, previsto na planilha, recebido real e
-            simulações de crescimento com Tráfego Pago.
-          </p>
-        </div>
-        <p className="text-xs font-medium text-ink/65 tabular-nums whitespace-nowrap">
-          Base da planilha: Ticket médio{' '}
-          <strong className="text-ink">
-            {formatCurrencyBRL(baseline.averageTicket)}
-          </strong>{' '}
-          em {baseline.averageInstallments}x · Inadimplência observada{' '}
-          <strong className="text-ink">
-            {baseline.observedDefaultPct.toFixed(1).replace('.', ',')}%
-          </strong>
-        </p>
-      </div>
+      <Titulo
+        dica={`Base da planilha: ticket médio de ${formatCurrencyBRL(baseline.averageTicket)} em ${baseline.averageInstallments}x, com ${baseline.observedDefaultPct.toFixed(1).replace('.', ',')}% de inadimplência.`}
+      >
+        Metas
+      </Titulo>
 
       {/* Section 1: Recharts Bar Chart */}
       <section
@@ -165,15 +150,7 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
         className="rounded-xl border border-ink/12 bg-card p-6 space-y-5"
       >
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-serif text-lg font-bold text-ink">
-              Evolução: Meta × Previsto × Recebido × Projeção Simulada
-            </h2>
-            <p className="mt-0.5 text-xs text-ink/65">
-              Histórico recente e horizonte dos próximos 6 meses atualizado em
-              tempo real pelo simulador abaixo.
-            </p>
-          </div>
+          <h2 className="font-serif text-lg font-bold text-ink">Evolução</h2>
           <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-ink/80">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-xs bg-[#A8A29E]" />
@@ -181,15 +158,15 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-xs bg-ink" />
-              Previsto na Planilha
+              Previsto
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-xs bg-gold" />
-              Recebido Real
+              Recebido
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-xs bg-gold-bright" />
-              Projeção Simulada
+              Projeção
             </span>
           </div>
         </div>
@@ -220,9 +197,6 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
                 width={76}
               />
               <Tooltip content={<ProjectionsTooltip />} />
-              <Legend
-                wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }}
-              />
               <Bar
                 dataKey="meta"
                 name="Meta"
@@ -231,19 +205,19 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
               />
               <Bar
                 dataKey="previsto"
-                name="Previsto na Planilha"
+                name="Previsto"
                 fill="var(--color-ink)"
                 radius={[3, 3, 0, 0]}
               />
               <Bar
                 dataKey="recebido"
-                name="Recebido Real"
+                name="Recebido"
                 fill="var(--color-gold)"
                 radius={[3, 3, 0, 0]}
               />
               <Bar
                 dataKey="projecao"
-                name="Projeção Simulada"
+                name="Projeção"
                 fill="var(--color-gold-bright)"
                 radius={[3, 3, 0, 0]}
               />
@@ -262,13 +236,10 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
             <div className="flex items-center gap-2">
               <Target className="h-4 w-4 text-gold-ink" />
               <h2 className="font-serif text-lg font-bold text-ink">
-                Metas de Recebimento Mensal
+                Metas do mês
               </h2>
+              <Dica texto="As metas ficam salvas só neste navegador." />
             </div>
-            <p className="mt-1 text-xs text-ink/65">
-              Edite o valor de cada mês diretamente abaixo (salvo automaticamente
-              neste navegador).
-            </p>
           </div>
 
           <form
@@ -280,7 +251,7 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
                 htmlFor="batch-default-goal"
                 className="block text-[11px] font-medium text-ink/75"
               >
-                Meta padrão para próximos meses (R$)
+                Meta padrão (R$)
               </label>
               <input
                 id="batch-default-goal"
@@ -354,13 +325,9 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
             <div className="flex items-center gap-2">
               <SlidersHorizontal className="h-4 w-4 text-gold-ink shrink-0" />
               <h2 className="font-serif text-lg font-bold text-ink">
-                Simulador: Investimento × Faturamento × Inadimplência
+                Simulador de anúncios
               </h2>
             </div>
-            <p className="mt-1 text-xs text-ink/65">
-              Ajuste os parâmetros de Tráfego Pago e compare cenários prontos
-              partindo do ticket médio real da planilha.
-            </p>
           </div>
 
           <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
@@ -391,7 +358,6 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
             <button
               type="button"
               onClick={onResetSimulatorBaseline}
-              title="Restaurar médias reais da planilha"
               className="inline-flex items-center gap-1.5 rounded-lg border border-ink/20 bg-card px-3 py-2.5 text-xs font-medium text-ink hover:bg-sunken whitespace-nowrap shrink-0"
             >
               <RotateCcw className="h-3.5 w-3.5 text-gold-ink" />
@@ -409,7 +375,7 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
                 htmlFor="sim-ads-spend"
                 className="text-xs font-semibold text-ink"
               >
-                Investimento mensal em Ads (R$)
+                Investimento mensal (R$)
               </label>
               <input
                 id="sim-ads-spend"
@@ -449,7 +415,7 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
                 htmlFor="sim-cpl"
                 className="text-xs font-semibold text-ink"
               >
-                Custo por Lead — CPL (R$)
+                Custo por contato (R$)
               </label>
               <input
                 id="sim-cpl"
@@ -570,7 +536,7 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
                 htmlFor="sim-installments"
                 className="text-xs font-semibold text-ink"
               >
-                Nº médio de parcelas (padrão 10x)
+                Parcelas
               </label>
               <input
                 id="sim-installments"
@@ -656,28 +622,26 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
           data-testid="simulator-outputs-grid"
         >
           <div className="rounded-lg border border-ink/12 bg-sunken/45 p-4">
-            <p className="text-xs text-ink/65">Leads estimados / mês</p>
+            <p className="text-xs text-ink/65">Contatos por mês</p>
             <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">
-              {simulatorOutputs.estimatedLeads.toFixed(1).replace('.', ',')}{' '}
-              leads
+              {simulatorOutputs.estimatedLeads.toFixed(1).replace('.', ',')}
             </p>
           </div>
 
           <div className="rounded-lg border border-ink/12 bg-sunken/45 p-4">
             <p className="text-xs text-ink/65">
-              Contratos fechados / mês
+              Contratos por mês
             </p>
             <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">
               {simulatorOutputs.closedContractsPerMonth
                 .toFixed(1)
-                .replace('.', ',')}{' '}
-              contratos
+                .replace('.', ',')}
             </p>
           </div>
 
           <div className="rounded-lg border border-ink/12 bg-sunken/45 p-4">
             <p className="text-xs text-ink/65">
-              Faturamento bruto contratado
+              Contratado por mês
             </p>
             <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">
               {formatCurrencyBRL(simulatorOutputs.grossContractedRevenue)}
@@ -686,19 +650,16 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
 
           <div className="rounded-lg border border-ink/12 bg-sunken/45 p-4">
             <p className="text-xs text-ink/65">
-              Receita mensal recorrente adicionada
+              Receita mensal a mais
             </p>
             <p className="mt-1.5 text-xl font-bold text-gold-ink tabular-nums">
               {formatCurrencyBRL(simulatorOutputs.addedMonthlyRecurringRevenue)}
-              <span className="text-xs font-medium text-ink/65">
-                /mês ({simulatorInputs.averageInstallments}x)
-              </span>
             </p>
           </div>
 
           <div className="rounded-lg border border-gold/50 bg-sunken p-4">
             <p className="text-xs text-ink/75">
-              Caixa líquido (descontando inadimplência)
+              Líquido, sem a inadimplência
             </p>
             <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">
               {formatCurrencyBRL(simulatorOutputs.netCashAfterDefault)}
@@ -707,14 +668,10 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
 
           <div className="rounded-lg border border-gold bg-solid p-4 text-white">
             <p className="text-xs text-onsolid/75">
-              ROI sobre investimento em Ads
+              Retorno sobre o investimento
             </p>
             <p className="mt-1.5 text-xl font-bold text-gold-bright tabular-nums">
               {simulatorOutputs.projectedRoiPct.toFixed(0)}%{' '}
-              <span className="text-xs font-medium text-white/80">
-                ({simulatorOutputs.roiMultiple.toFixed(2).replace('.', ',')}x o
-                investido)
-              </span>
             </p>
           </div>
         </div>

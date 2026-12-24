@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { NOME_PERFIL, etapa, type Configuracao, type EtapaTrabalho } from '../../flow/dominio';
 import type { Pessoa } from '../../flow/contrato';
+import { Dica } from '../Dica';
 import { Alerta, Botao, Campo, Cartao, Etiqueta, Janela, Marcar, Titulo, dataBR, usarPainel } from './ui';
 
 const ORDEM: EtapaTrabalho[] = ['contrato', 'minuta', 'execucao', 'correcao', 'protocolo', 'emenda'];
@@ -26,7 +27,7 @@ export function Equipe() {
 
   return (
     <>
-      <Titulo sub="Quem acessa, quem responde por cada etapa e os prazos em dias úteis.">Equipe e regras</Titulo>
+      <Titulo>Equipe e regras</Titulo>
 
       <Cartao>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -39,7 +40,7 @@ export function Equipe() {
             <li key={u.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div className="min-w-0">
                 <p className="font-medium">{u.nome} {!u.ativo && <Etiqueta tom="perigo">Bloqueado</Etiqueta>}</p>
-                <p className="break-words text-sm text-ink/65">{u.email || 'sem e-mail'} · {NOME_PERFIL[u.perfil]}{u.assinaProtocolo ? ' · assina protocolo' : ''}</p>
+                <p className="break-words text-sm text-ink/65">{u.email || 'Sem e-mail'}<br />{NOME_PERFIL[u.perfil]}{u.assinaProtocolo ? ', assina protocolo' : ''}</p>
               </div>
               <div className="flex gap-2">
                 <Botao onClick={() => setEditar(u)}>Editar</Botao>
@@ -55,7 +56,7 @@ export function Equipe() {
       </Cartao>
 
       <Cartao className="mt-5">
-        <h2 className="text-lg font-bold">Etapas</h2>
+        <h2 className="flex items-center gap-2 text-lg font-bold">Etapas <Dica texto="Prazos em dias úteis." /></h2>
         <div className="mt-4 space-y-5">
           {ORDEM.map((e) => (
             <div key={e} className="grid items-center gap-3 sm:grid-cols-[9rem_1fr_1fr_6rem]">
@@ -82,8 +83,7 @@ export function Equipe() {
       <Cartao className="mt-5">
         <h2 className="text-lg font-bold">Sugestão de tipo pelo Claude</h2>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink/80">
-          Ligada, cada publicação nova tem o teor enviado à Anthropic para sugerir o tipo. O teor pode trazer nome de criança e segredo de justiça.
-          Desligada, o Gilmar classifica à mão e nada sai do escritório. Em nenhum caso o Claude distribui tarefa ou calcula prazo.
+          Ligada, o teor de cada publicação vai para a Anthropic e pode levar nome de criança e segredo de justiça. Desligada, nada sai do escritório.
         </p>
         <p className="mt-3 text-sm">
           {!p.claude.configurado ? 'A chave ainda não foi instalada no servidor.' : p.config.claudeAutorizadoEm ? `Autorizada por ${nome(p.config.claudeAutorizadoPor)} em ${dataBR(p.config.claudeAutorizadoEm)}.` : 'Não autorizada.'}

@@ -227,6 +227,8 @@ export function calculateDashboardKPIs(
   let parcelasEmAtrasoCents = 0;
   let vencimentosSemanaCount = 0;
   let vencimentosSemanaCents = 0;
+  let aguardandoBaixaCents = 0;
+  let foraDaCobrancaCents = 0;
 
   let dueForAdimplenciaCount = 0;
   let paidForAdimplenciaCount = 0;
@@ -255,6 +257,8 @@ export function calculateDashboardKPIs(
 
     if (remainingCents > 0) {
       saldoParcelasDatadasCents += remainingCents;
+      if (item.status === 'Aguardando baixa') aguardandoBaixaCents += remainingCents;
+      if (item.status === 'Fora da cobrança') foraDaCobrancaCents += remainingCents;
       if (item.status === 'Atrasada') {
         if (isCurrentMonth || dataDeCobranca(item).startsWith(effectiveMonthKey)) {
           parcelasEmAtrasoCount += 1;
@@ -288,7 +292,9 @@ export function calculateDashboardKPIs(
 
   for (const client of clients) {
     if (client.isCanceled) continue;
-    saldoSemDataCents += Math.max(0, toCents(client.undatedBalance ?? 0));
+    const semDataCents = Math.max(0, toCents(client.undatedBalance ?? 0));
+    saldoSemDataCents += semDataCents;
+    if (client.foraDaCobranca) foraDaCobrancaCents += semDataCents;
     creditoAVincularCents += Math.max(0, toCents(client.unlinkedCredit ?? 0));
     if (
       client.sheetTotalPaid !== undefined &&
@@ -366,6 +372,9 @@ export function calculateDashboardKPIs(
     saldoParcelasDatadas: fromCents(saldoParcelasDatadasCents),
     saldoSemData: fromCents(saldoSemDataCents),
     creditoAVincular: fromCents(creditoAVincularCents),
+    aguardandoBaixaValor: fromCents(aguardandoBaixaCents),
+    foraDaCobrancaValor: fromCents(foraDaCobrancaCents),
+    totalACobrar: fromCents(totalAReceberCents - aguardandoBaixaCents - foraDaCobrancaCents),
     totalJaRecebido: fromCents(totalJaRecebidoCents),
     faltaNoMes: fromCents(faltaNoMesCents),
     isOfficialDashboardSource: Boolean(

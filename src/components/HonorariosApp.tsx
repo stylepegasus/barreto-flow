@@ -71,7 +71,6 @@ import {
   fetchWorkspaceStatusAuthenticated,
   getCachedAppsScriptSync,
   inspectAndFetchGoogleSheet,
-  invalidateAppsScriptSyncCache,
   invalidateServerWorkspaceCache,
   syncCalendarBillingEvent,
   syncWorkspaceWithSWR,
@@ -559,7 +558,7 @@ export default function HonorariosApp({
       if (sheetResult.clients.length === 0) {
         setSyncMessage({
           type: 'error',
-          text: `Estrutura da planilha "${sheetResult.spreadsheetTitle}" lida em Somente Leitura (${sheetResult.tabs.length} aba(s)), mas nenhuma linha de cliente foi extraída da aba "${sheetResult.activeTabTitle}". Selecione outra aba abaixo ou confira as colunas detectadas.`,
+          text: `Nenhum cliente na aba "${sheetResult.activeTabTitle}". Escolha outra aba abaixo.`,
         });
         return;
       }
@@ -610,8 +609,8 @@ export default function HonorariosApp({
       setSyncMessage({
         type: 'success',
         text: sheetResult.relationalSync
-          ? `Leitura relacional SSOT concluída: ${sheetResult.relationalSync.summary.clientesCount} clientes, ${sheetResult.relationalSync.summary.parcelasCount} parcelas e ${sheetResult.relationalSync.summary.pagamentosCount ?? 0} pagamentos carregados diretamente do Google Sheets.`
-          : `Leitura concluída: ${sheetResult.clients.length} clientes e ${parsedInstallmentsCount} parcelas carregadas da aba "${sheetResult.activeTabTitle}".`,
+          ? `Planilha lida: ${sheetResult.relationalSync.summary.clientesCount} clientes, ${sheetResult.relationalSync.summary.parcelasCount} parcelas e ${sheetResult.relationalSync.summary.pagamentosCount ?? 0} pagamentos.`
+          : `Aba "${sheetResult.activeTabTitle}" lida: ${sheetResult.clients.length} clientes e ${parsedInstallmentsCount} parcelas.`,
       });
     } catch (err: unknown) {
       setSyncMessage({
@@ -682,7 +681,7 @@ export default function HonorariosApp({
     } else {
       setSyncMessage({
         type: 'error',
-        text: `A aba "${tabTitle}" foi analisada, mas não possui colunas de clientes/valores reconhecidas para o Dashboard.`,
+        text: `A aba "${tabTitle}" não tem colunas de clientes e valores.`,
       });
     }
   };
@@ -691,15 +690,15 @@ export default function HonorariosApp({
     if (serverReadOnlyMode && !readOnly) {
       setConfig((prev) => ({ ...prev, readOnlyMode: true }));
       showToast(
-        'Modo Somente Leitura travado pelo servidor para proteger a planilha oficial.'
+        'O servidor mantém a somente leitura ligada.'
       );
       return;
     }
     setConfig((prev) => ({ ...prev, readOnlyMode: readOnly }));
     showToast(
       readOnly
-        ? 'Proteção Somente Leitura ativada: a planilha oficial não será alterada.'
-        : 'Modo de gravação ativado: alterações poderão atualizar planilha e agenda.'
+        ? 'Somente leitura ligada.'
+        : 'Somente leitura desligada: baixas e datas mudam a planilha e a agenda.'
     );
   };
 
@@ -756,24 +755,12 @@ export default function HonorariosApp({
         sourceMode: 'apps_script',
       }));
 
-      const integritySuffix =
-        result.parseIssues.length > 0 ||
-        (result.healthReport?.clientsWithWarningsCount ?? 0) > 0
-          ? ` · Auditoria: ${result.healthReport?.clientsWithWarningsCount ?? 0} alerta(s) e ${result.parseIssues.length} célula(s) isolada(s).`
-          : '';
       const agendaLida =
         result.healthReport?.calendarAudit?.verificavel ?? false;
-      const modeLabel = meta?.isStale
-        ? 'Cache SWR exibido (revalidando em segundo plano)'
-        : meta?.fromCache
-          ? 'Cache SWR atualizado'
-          : meta?.isBackground
-            ? 'Carteira revalidada em segundo plano'
-            : 'Planilha oficial sincronizada (SSOT)';
 
       setSyncMessage({
         type: 'success',
-        text: `${modeLabel}: ${result.summary.clientesCount} clientes, ${result.summary.parcelasCount} parcelas, ${result.summary.matchedDriveCount} pastas do Drive (${result.summary.driveFilesCount} arquivos) e ${agendaLida ? `${result.summary.eventosAgendaCount} eventos na agenda` : 'agenda NÃO conferida'}${integritySuffix}`,
+        text: `${meta?.isStale ? 'Leitura anterior' : 'Planilha lida'}: ${result.summary.clientesCount} clientes e ${result.summary.parcelasCount} parcelas. ${agendaLida ? 'Agenda conferida.' : 'Agenda NÃO conferida.'}`,
       });
       return true;
     },
@@ -991,7 +978,7 @@ export default function HonorariosApp({
     }));
     setSyncMessage({
       type: 'success',
-      text: 'Dados de demonstração de Direito de Família restaurados.',
+      text: 'Dados de teste restaurados.',
     });
   };
 
@@ -1052,7 +1039,7 @@ export default function HonorariosApp({
           if (!txResult.ssotCommitted) {
             showToast(
               txResult.warnings[0] ??
-                'Não foi possível gravar a baixa na planilha oficial (SSOT).'
+                'A baixa não foi gravada na planilha oficial.'
             );
             return;
           }
@@ -1067,9 +1054,9 @@ export default function HonorariosApp({
               targetClient.fullName,
               txResult.retryActions
             );
-            atomicPaymentToast = `Baixa de ${item.clientName} (${item.installmentNumber}/${item.totalInstallments}) gravada na Planilha (SSOT). Pendência operacional no Calendar/Drive disponível para reexecução rápida.`;
+            atomicPaymentToast = `Baixa de ${item.clientName} (${item.installmentNumber}/${item.totalInstallments}) gravada na planilha. A agenda ou o Drive falhou: tente de novo acima.`;
           } else {
-            atomicPaymentToast = `Parcela ${item.installmentNumber}/${item.totalInstallments} de ${item.clientName} quitada na Planilha (SSOT), Calendar atualizado e pasta no Drive confirmada.`;
+            atomicPaymentToast = `Baixa de ${item.clientName} (${item.installmentNumber}/${item.totalInstallments}) gravada na planilha e na agenda.`;
           }
         } else if (
           config.sourceMode === 'google_workspace' &&
@@ -1136,8 +1123,8 @@ export default function HonorariosApp({
           atomicPaymentHandled && atomicPaymentToast
             ? atomicPaymentToast
             : config.readOnlyMode && !DEMO_LOCAL
-              ? `Parcela ${item.installmentNumber}/${item.totalInstallments} de ${item.clientName} marcada como paga no painel (planilha oficial intacta).`
-              : `Parcela ${item.installmentNumber}/${item.totalInstallments} de ${item.clientName} marcada como paga.`
+              ? `Parcela ${item.installmentNumber}/${item.totalInstallments} de ${item.clientName} paga só neste painel. Dê a baixa na planilha oficial.`
+              : `Parcela ${item.installmentNumber}/${item.totalInstallments} de ${item.clientName} paga.`
         );
       } else if (type === 'reschedule' && newDueDateISO) {
         setClients((prev) =>
@@ -1149,15 +1136,15 @@ export default function HonorariosApp({
         );
         showToast(
           config.readOnlyMode && !DEMO_LOCAL
-            ? `Vencimento de ${item.clientName} alterado para ${formatDateBR(newDueDateISO)} no painel (planilha oficial intacta).`
-            : `Vencimento de ${item.clientName} alterado para ${formatDateBR(newDueDateISO)}.`
+            ? `Cobrança de ${item.clientName} em ${formatDateBR(newDueDateISO)}, só neste painel.`
+            : `Cobrança de ${item.clientName} em ${formatDateBR(newDueDateISO)}.`
         );
       }
     } catch (err: unknown) {
       showToast(
         toSafeUiErrorMessage(
           err,
-          'Não foi possível concluir a atualização nos serviços Google.'
+          'A alteração não foi concluída.'
         )
       );
     } finally {
@@ -1284,7 +1271,7 @@ export default function HonorariosApp({
         if (!txResult.ssotCommitted) {
           showToast(
             txResult.warnings[0] ??
-              'Não foi possível gravar o novo cliente na planilha oficial (SSOT).'
+              'O cliente não foi gravado na planilha oficial.'
           );
           return;
         }
@@ -1302,11 +1289,11 @@ export default function HonorariosApp({
         if (txResult.partialFailure && txResult.retryActions.length > 0) {
           enqueueAtomicRetryActions(draft.fullName, txResult.retryActions);
           showToast(
-            `Cliente "${draft.fullName}" gravado na Planilha (SSOT). Pendência operacional no Calendar/Drive disponível para reexecução rápida.`
+            `${draft.fullName} entrou na planilha. A agenda ou o Drive falhou: tente de novo acima.`
           );
         } else {
           showToast(
-            `Cliente "${draft.fullName}" gravado na Planilha (SSOT), Calendar e Drive com sucesso.`
+            `${draft.fullName} entrou na planilha, na agenda e no Drive.`
           );
         }
       } finally {
@@ -1320,8 +1307,8 @@ export default function HonorariosApp({
     setZapSignPrefillItem(null);
     showToast(
       config.readOnlyMode && !DEMO_LOCAL
-        ? `Cliente "${draft.fullName}" pré-cadastrado na sessão do painel (planilha oficial intacta).`
-        : `Cliente "${draft.fullName}" adicionado ao painel a partir do ZapSign.`
+        ? `${draft.fullName} cadastrado só neste painel.`
+        : `${draft.fullName} cadastrado.`
     );
   };
 
@@ -1332,7 +1319,7 @@ export default function HonorariosApp({
     const accessToken = getWorkspaceAccessToken();
     if (!accessToken) {
       showToast(
-        'Conecte sua conta Google Workspace em Configurações para reexecutar Calendar/Drive.'
+        'Conecte sua conta Google em Conexões para tentar de novo.'
       );
       return;
     }
@@ -1349,7 +1336,7 @@ export default function HonorariosApp({
           )
         );
         showToast(
-          result.error ?? 'Falha ao reexecutar a ação operacional pendente.'
+          result.error ?? 'A ação falhou de novo.'
         );
         return;
       }
@@ -1378,7 +1365,7 @@ export default function HonorariosApp({
 
       setPendingRetryActions((prev) => prev.filter((item) => item.id !== retryId));
       void invalidateWorkspaceCaches();
-      showToast(`Ação concluída com sucesso: ${target.action.description}.`);
+      showToast(`Feito: ${target.action.description}.`);
     } finally {
       setRetryingActionId(null);
     }
@@ -1399,8 +1386,8 @@ export default function HonorariosApp({
     setZapSignPrefillItem(null);
     showToast(
       target
-        ? `Contrato ZapSign vinculado a "${target.fullName}" na auditoria.`
-        : 'Contrato ZapSign vinculado à cliente selecionada.'
+        ? `Contrato vinculado a ${target.fullName}.`
+        : 'Contrato vinculado.'
     );
   };
 
@@ -1493,7 +1480,7 @@ export default function HonorariosApp({
       return next;
     });
     showToast(
-      `Meta de ${formatCurrencyBRL(sanitized)} aplicada para o mês atual e os próximos 6 meses.`
+      `Meta de ${formatCurrencyBRL(sanitized)} aplicada aos próximos meses.`
     );
   };
 
@@ -1510,7 +1497,7 @@ export default function HonorariosApp({
   const handleResetSimulatorBaseline = () => {
     setActivePreset('meta');
     setSimulatorInputs(getPresetSimulatorInputs('meta', baseline));
-    showToast('Parâmetros do simulador recalibrados com os dados reais da carteira.');
+    showToast('Simulador de volta aos números da planilha.');
   };
 
   const hasGoogleSync =
@@ -1543,13 +1530,10 @@ export default function HonorariosApp({
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-gold-ink" />
                 <div>
                   <p className="font-semibold text-ink">
-                    Planilha atualizada (SSOT) · {pendingRetryActions.length}{' '}
+                    Planilha atualizada. {pendingRetryActions.length}{' '}
                     {pendingRetryActions.length === 1
-                      ? 'ação operacional pendente'
-                      : 'ações operacionais pendentes'}
-                  </p>
-                  <p className="mt-0.5 text-ink/70">
-                    O registro financeiro foi salvo com segurança na planilha. Reexecute os reflexos pendentes no Calendar/Drive abaixo:
+                      ? 'ação falhou'
+                      : 'ações falharam'}
                   </p>
                 </div>
               </div>
@@ -1587,9 +1571,9 @@ export default function HonorariosApp({
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center rounded border border-gold/60 bg-card px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gold-ink">
+                        <span className="inline-flex items-center rounded border border-gold/60 bg-card px-1.5 py-0.5 text-[10px] font-semibold text-gold-ink">
                           {entry.action.step === 'calendar'
-                            ? 'Calendar'
+                            ? 'Agenda'
                             : 'Drive'}
                         </span>
                         <span className="font-medium text-ink">
@@ -1634,29 +1618,16 @@ export default function HonorariosApp({
           </div>
         )}
 
-        <main className="flex-1 px-4 pt-6 pb-24 sm:px-8 sm:pt-8 lg:px-10 lg:pt-10 max-w-[1400px] w-full mx-auto">
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-28 pt-6 sm:px-6 lg:pt-8">
           {/* Initial Automatic Sync Status / Error Banner */}
           {isAutoSyncing && semDados && activeTab !== 'configuracoes' ? (
             <div
               role="status"
               data-testid="auto-sync-loading-banner"
-              className="my-12 mx-auto max-w-xl rounded-2xl border border-gold/65 bg-card p-8 text-center shadow-sm space-y-4"
+              className="my-16 flex items-center justify-center gap-3 text-sm text-ink/70"
             >
-              <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-full bg-sunken border border-gold/50">
-                <RefreshCw className="h-5 w-5 animate-spin text-gold-ink" />
-              </div>
-              <div className="space-y-1.5">
-                <h2 className="font-serif text-xl font-bold text-ink">
-                  Carregando Planilha Oficial (SSOT)
-                </h2>
-                <p className="text-xs leading-relaxed text-ink/70">
-                  Sincronizando clientes, parcelas, pagamentos, pastas do Google Drive e agenda de{' '}
-                  <strong className="font-semibold text-ink">
-                    Barreto — Honorários (Ads Família)
-                  </strong>{' '}
-                  em modo Somente Leitura...
-                </p>
-              </div>
+              <RefreshCw className="h-4 w-4 animate-spin text-gold-ink" />
+              Lendo a planilha oficial...
             </div>
           ) : (
             <>
@@ -1667,10 +1638,7 @@ export default function HonorariosApp({
               className="mb-6 flex items-center gap-3 rounded-xl border border-gold/60 bg-card px-4 py-3 text-xs text-ink"
             >
               <RefreshCw className="h-4 w-4 shrink-0 animate-spin text-gold-ink" />
-              <span>
-                Sincronizando planilha oficial e Google Drive em modo{' '}
-                <strong className="font-semibold">Somente Leitura</strong>...
-              </span>
+              <span>Lendo a planilha oficial...</span>
             </div>
           )}
 
@@ -1686,7 +1654,7 @@ export default function HonorariosApp({
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" />
                   <div>
                     <p className="font-semibold">
-                      Não foi possível carregar a planilha oficial automaticamente.
+                      A planilha oficial não foi lida.
                     </p>
                     <p className="mt-0.5 text-red-900/85">{autoSyncError}</p>
                   </div>
@@ -1708,7 +1676,7 @@ export default function HonorariosApp({
                       isSyncing ? 'animate-spin' : ''
                     }`}
                   />
-                  Tentar sincronizar novamente
+                  Tentar de novo
                 </button>
               </div>
             )}
@@ -1845,21 +1813,21 @@ export default function HonorariosApp({
         busy={isSavingAction}
         title={
           pendingConfirm?.type === 'pay'
-            ? 'Confirmar Quitação da Parcela'
-            : 'Confirmar Alteração de Data'
+            ? 'Marcar como paga?'
+            : 'Mudar a data?'
         }
         description={
           pendingConfirm?.type === 'pay'
             ? hasGoogleSync
               ? config.readOnlyMode
-                ? 'Modo Somente Leitura ativo: a quitação será registrada apenas na visualização do painel e não alterará a planilha oficial.'
-                : 'Deseja registrar o pagamento desta parcela? O status também será atualizado na planilha conectada.'
-              : 'Deseja registrar o pagamento desta parcela como quitada hoje?'
+                ? 'Vale só neste painel. A planilha oficial não muda: dê a baixa lá.'
+                : 'A baixa também será lançada na planilha oficial.'
+              : 'A parcela fica paga na data de hoje.'
             : hasGoogleSync
               ? config.readOnlyMode
-                ? 'Modo Somente Leitura ativo: a nova data será aplicada apenas na visualização do painel e não modificará a planilha oficial.'
-                : 'Deseja alterar a data de vencimento desta parcela? A planilha e o compromisso das 13h30 às 14h30 no Google Calendar também serão atualizados.'
-              : 'Deseja alterar a data de vencimento desta parcela?'
+                ? 'Vale só neste painel. A planilha oficial não muda.'
+                : 'Muda também a planilha oficial e o evento na agenda.'
+              : 'A cobrança passa para a nova data.'
         }
         details={
           pendingConfirm
@@ -1868,15 +1836,15 @@ export default function HonorariosApp({
                 `Parcela: ${pendingConfirm.item.installmentNumber}/${pendingConfirm.item.totalInstallments}`,
                 `Valor: ${formatCurrencyBRL(getInstallmentDisplayAmount(pendingConfirm.item))}${isPartialInstallment(pendingConfirm.item) ? ` (saldo parcial de ${formatCurrencyBRL(pendingConfirm.item.amount)})` : ''}`,
                 pendingConfirm.type === 'pay'
-                  ? `Data de quitação: ${formatDateBR(todayISO)}`
-                  : `Nova data de vencimento: ${formatDateBR(pendingConfirm.newDueDateISO ?? pendingConfirm.item.dueDate)} (13h30 às 14h30)`,
+                  ? `Paga em: ${formatDateBR(todayISO)}`
+                  : `Nova data: ${formatDateBR(pendingConfirm.newDueDateISO ?? pendingConfirm.item.dueDate)}`,
               ]
             : undefined
         }
         confirmLabel={
           pendingConfirm?.type === 'pay'
-            ? 'Confirmar Pagamento'
-            : 'Confirmar Nova Data'
+            ? 'Marcar como paga'
+            : 'Mudar data'
         }
         onConfirm={executeConfirmedAction}
         onCancel={() => setPendingConfirm(null)}

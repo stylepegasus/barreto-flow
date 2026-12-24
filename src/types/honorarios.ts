@@ -111,6 +111,12 @@ export interface DashboardKPIs {
   saldoParcelasDatadas?: number;
   saldoSemData?: number;
   creditoAVincular?: number;
+  /** Paga no Bambu, sem baixa na oficial. Continua no total oficial. */
+  aguardandoBaixaValor: number;
+  /** Protesto, arquivada ou desistência. Continua no total oficial. */
+  foraDaCobrancaValor: number;
+  /** Total oficial menos o que o Bambu tirou da cobrança. */
+  totalACobrar: number;
   totalJaRecebido?: number;
   faltaNoMes?: number;
   isOfficialDashboardSource?: boolean;

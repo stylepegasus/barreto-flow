@@ -88,10 +88,10 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
               Mensagem de Cobrança — WhatsApp
             </h3>
             <p className="mt-1 text-xs text-ink/65 tabular-nums">
-              {item.clientName} · Parcela {item.installmentNumber}/
-              {item.totalInstallments} · {formatCurrencyBRL(effectiveAmount)}
-              {isPartial ? ` (saldo parcial de ${formatCurrencyBRL(item.amount)})` : ''}{' '}
-              · Venc. {formatDateBR(dataDeCobranca(item))}
+              {item.clientName}, parcela {item.installmentNumber}/
+              {item.totalInstallments}, {formatCurrencyBRL(effectiveAmount)}
+              {isPartial ? ` (saldo parcial de ${formatCurrencyBRL(item.amount)})` : ''}, vence em{' '}
+              {formatDateBR(dataDeCobranca(item))}
             </p>
           </div>
           <button
@@ -112,9 +112,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
           >
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
             <p className="leading-relaxed">
-              Telefone/WhatsApp não cadastrado ou inválido para esta cliente.
-              Atualize o número com DDD na planilha oficial antes de abrir no
-              WhatsApp, ou copie a mensagem abaixo para envio manual.
+              Sem telefone válido. Corrija na planilha oficial ou copie a mensagem.
             </p>
           </div>
         )}
@@ -124,7 +122,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
             htmlFor="whatsapp-message-text"
             className="block text-xs font-medium text-ink/80"
           >
-            Texto pronto para envio (você pode ajustar antes de enviar)
+            Mensagem
           </label>
           <textarea
             id="whatsapp-message-text"
@@ -145,12 +143,12 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
             {copied ? (
               <>
                 <Check className="h-4 w-4 text-emerald-700" />
-                Texto Copiado
+                Copiada
               </>
             ) : (
               <>
                 <Copy className="h-4 w-4 text-ink/65" />
-                Copiar Mensagem
+                Copiar
               </>
             )}
           </button>

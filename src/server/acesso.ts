@@ -2,11 +2,13 @@
  * Quem é a pessoa do token. O cadastro do painel é lido a cada requisição, por
  * isso o bloqueio feito pelo gestor vale na hora. Com o painel ligado, só entra
  * quem está no cadastro. A lista antiga (AUTHORIZED_EMAILS) vale apenas com o
- * painel desligado: ela libera honorários e tem contas padrão quando vazia.
+ * painel desligado: ela libera processos e honorários e tem contas padrão quando
+ * vazia. Nesse modo, TEAM_EMAILS só restringe: quem está lá como equipe entra
+ * sem honorários.
  */
 import { isAuthorizedEmail } from '../utils/authAllowlist.ts';
 import { verifyFirebaseIdTokenAndAllowlist } from '../utils/serverAuth.ts';
-import type { Usuario } from '../flow/dominio.ts';
+import { EQUIPE_INICIAL, type Usuario } from '../flow/dominio.ts';
 import type { Fluxo } from './fluxo.ts';
 
 export type Acesso = { ok: true; usuario: Usuario } | { ok: false; status: 401 | 403 | 503; error: string };
@@ -16,6 +18,8 @@ export function criarVerificadorDeAcesso(op: {
   fluxo: Fluxo | null;
   certsProvider?: () => Promise<Record<string, string>>;
   allowedEmailsEnv?: string;
+  /** Quem é quem com o painel desligado (id → e-mail). */
+  equipe?: Record<string, string>;
   nowSeconds?: () => number;
   /** Só na demonstração local: troca o login por um usuário fictício. */
   demo?: boolean;
@@ -52,6 +56,8 @@ export function criarVerificadorDeAcesso(op: {
     if (!isAuthorizedEmail(email, op.allowedEmailsEnv)) {
       return { ok: false, status: 403, error: 'Acesso não autorizado.' };
     }
+    const pessoa = EQUIPE_INICIAL.find((u) => op.equipe?.[u.id] === email.trim().toLowerCase());
+    if (pessoa) return { ok: true, usuario: { ...pessoa, email } };
     return {
       ok: true,
       usuario: {

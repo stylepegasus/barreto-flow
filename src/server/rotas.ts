@@ -26,6 +26,7 @@ import {
 } from '../flow/dominio.ts';
 import { indicadoresSemanais } from '../flow/indicadores.ts';
 import type { RespostaPainel, TarefaNaTela } from '../flow/contrato.ts';
+import type { Processo, RespostaProcessos } from '../flow/processos.ts';
 import { ErroFluxo, type Fluxo } from './fluxo.ts';
 import type { Rotina } from './rotina.ts';
 
@@ -33,6 +34,8 @@ export interface OpcoesRotas {
   fluxo: Fluxo;
   rotina: Rotina;
   versaoApp: string;
+  /** Planilha de processos, para trazer o acervo ao painel. */
+  processos?: () => Promise<RespostaProcessos>;
   honorariosParaMigracao?: () => Promise<{ nome: string; processo?: string; telefone?: string }[]>;
   log?: (nivel: 'INFO' | 'WARNING' | 'ERROR', msg: string, extra?: Record<string, unknown>) => void;
 }
@@ -329,6 +332,21 @@ export function criarRotas(op: OpcoesRotas): express.Router {
       return { linhas: await drive(() => fluxo.simularMigracao(ator(res), honorarios)), aviso };
     })
   );
+  const processos = async (): Promise<Processo[]> => {
+    if (!op.processos) throw new ErroFluxo(409, 'A planilha de processos ainda não foi ligada no servidor.');
+    const lido = await op.processos().catch((e: unknown) => {
+      throw new ErroFluxo(502, e instanceof Error ? e.message : 'A planilha de processos não respondeu.', 'processos');
+    });
+    if (lido.falha) throw new ErroFluxo(502, `${lido.falha} Nada foi importado.`, 'processos');
+    return lido.processos;
+  };
+  r.get('/processos/importar', exigir('configurar'), rota(async (_req, res) => ({ linhas: await fluxo.simularProcessos(ator(res), await processos()) })));
+  r.post(
+    '/processos/importar',
+    exigir('configurar'),
+    rota(async (req, res) => fluxo.importarProcessos(ator(res), await processos(), corpo(req).ids))
+  );
+
   r.post('/migracao', rota((req, res) => drive(() => fluxo.aplicarMigracao(ator(res), corpo(req).linhas))));
 
   r.use((_req, res) => {

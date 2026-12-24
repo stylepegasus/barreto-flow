@@ -26,7 +26,6 @@ import {
   MAX_HISTORY_TURNS,
   buildDocumentAnalysisPrompt,
   findDocumentReferenceInQuery,
-  getActiveTabLabel,
 } from '../utils/assistantContext';
 import { DonaAvatar } from './DonaAvatar';
 
@@ -141,16 +140,6 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
     [contextExtras]
   );
 
-  const totalDriveFiles = useMemo(
-    () => clients.reduce((sum, c) => sum + (c.driveFiles?.length ?? 0), 0),
-    [clients]
-  );
-
-  const activeViewShortLabel = useMemo(() => {
-    const label = getActiveTabLabel(contextExtras?.activeTab);
-    return label.split(' (')[0];
-  }, [contextExtras?.activeTab]);
-
   useEffect(() => {
     if (!isOpen) return;
     messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
@@ -252,7 +241,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
       if (!res.ok || !payload.reply) {
         throw new Error(
           payload.error ||
-            `Não foi possível obter resposta da ${ASSISTANT_NAME} neste momento. Verifique se o serviço de IA está configurado e tente novamente.`
+            `A ${ASSISTANT_NAME} não respondeu. Tente de novo.`
         );
       }
 
@@ -321,18 +310,11 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
           type="button"
           onClick={() => onOpenChange(true)}
           data-testid="assistant-fab"
-          aria-label={`Abrir chat com a ${ASSISTANT_NAME} (Assistente do Barreto Flow)`}
-          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2.5 rounded-xl border border-gold/65 bg-solid px-3.5 py-2.5 text-left text-white shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-solid/95 focus:outline-none focus:ring-2 focus:ring-gold"
+          aria-label={`Perguntar à ${ASSISTANT_NAME}`}
+          title={ASSISTANT_NAME}
+          className="fixed bottom-5 right-5 z-40 rounded-full border border-gold/65 bg-solid p-1 shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-gold"
         >
           <DonaAvatar size="sm" decorative />
-          <span className="leading-tight">
-            <span className="block font-serif text-sm font-bold text-white">
-              {ASSISTANT_NAME}
-            </span>
-            <span className="block text-[10px] font-medium tracking-wide text-gold">
-              Assistente Barreto Flow
-            </span>
-          </span>
         </button>
       )}
 
@@ -358,9 +340,6 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                   <h2 className="font-serif text-base font-bold text-white truncate">
                     {ASSISTANT_NAME}
                   </h2>
-                  <p className="text-[11px] font-medium text-gold truncate">
-                    Assistente Barreto Flow · Somente Leitura
-                  </p>
                 </div>
               </div>
 
@@ -370,7 +349,6 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                     type="button"
                     onClick={handleResetConversation}
                     disabled={Boolean(loadingStage)}
-                    title="Limpar e reiniciar conversa"
                     aria-label="Limpar e reiniciar conversa com a Dona"
                     className="inline-flex items-center gap-1 rounded-md border border-white/15 px-2 py-1 text-[11px] font-medium text-onsolid/80 hover:border-gold/50 hover:bg-white/10 hover:text-white disabled:opacity-45"
                   >
@@ -389,51 +367,12 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
               </div>
             </div>
 
-            {/* Context Summary Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink/10 bg-card px-5 py-2 text-[11px] text-ink/70 tabular-nums">
-              <span className="truncate">
-                Sessão:{' '}
-                <strong className="text-ink">{activeViewShortLabel}</strong>
-                {' · '}
-                <strong className="text-ink">{clients.length}</strong>{' '}
-                cliente(s)
-              </span>
-              <span className="shrink-0">
-                <strong className="text-ink">{totalDriveFiles}</strong>{' '}
-                doc(s) no Drive
-              </span>
-            </div>
-
             {/* Messages Thread */}
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
               {messages.length === 0 ? (
-                <div className="rounded-xl border border-ink/12 bg-card p-4 space-y-2.5">
-                  <div className="flex items-center gap-3">
-                    <DonaAvatar size="lg" />
-                    <div className="min-w-0">
-                      <p className="font-serif text-sm font-bold text-ink">
-                        Olá! Sou a {ASSISTANT_NAME}
-                      </p>
-                      <p className="text-[11px] font-medium text-gold-ink">
-                        Assistente executiva do Barreto Flow
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-xs leading-relaxed text-ink/80">
-                    Acompanho a carteira carregada nesta sessão — honorários,
-                    parcelas em aberto ou atrasadas, vencimentos, metas,
-                    auditoria ZapSign e documentos do Google Drive — sempre em{' '}
-                    <strong className="text-ink">modo somente leitura</strong>{' '}
-                    e sem inventar dados fora do painel.
-                  </p>
-                  <p className="text-xs leading-relaxed text-ink/75">
-                    Escolha uma sugestão rápida abaixo, pergunte sobre qualquer
-                    cliente ou clique em{' '}
-                    <strong className="text-ink">Analisar com a Dona</strong>{' '}
-                    em <em>Clientes &amp; Processos</em> para leitura de contratos
-                    e decisões.
-                  </p>
-                </div>
+                <p className="px-1 py-2 text-sm text-ink/75">
+                  Pergunte sobre clientes, parcelas, vencimentos ou documentos. Só respondo com o que está no painel.
+                </p>
               ) : (
                 messages.map((msg) => (
                   <div
@@ -452,7 +391,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                       {msg.role === 'model' && (
                         <div className="mb-1.5 flex items-center gap-1.5">
                           <DonaAvatar size="xs" decorative />
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-gold-ink">
+                          <p className="text-xs font-semibold text-gold-ink">
                             {ASSISTANT_NAME}
                           </p>
                         </div>
@@ -538,9 +477,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
             {/* Quick Action Shortcuts */}
             <div className="border-t border-ink/10 bg-card/85 px-4 py-2.5">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-ink/55">
-                  Sugestões rápidas
-                </p>
+                <p className="text-xs text-ink/65">Sugestões</p>
                 {messages.length > 0 && (
                   <button
                     type="button"
@@ -596,7 +533,7 @@ export const AssistantChatWidget: React.FC<AssistantChatWidgetProps> = ({
                       }
                     }
                   }}
-                  placeholder={`Pergunte à ${ASSISTANT_NAME} sobre honorários, parcelas, vencimentos ou documentos...`}
+                  placeholder="Pergunte sobre a carteira"
                   aria-label={`Mensagem para a ${ASSISTANT_NAME}`}
                   className="flex-1 resize-none rounded-lg border border-ink/20 bg-sunken px-3 py-2 text-xs text-ink placeholder:text-ink/45 focus:border-gold focus:bg-card focus:outline-none"
                 />

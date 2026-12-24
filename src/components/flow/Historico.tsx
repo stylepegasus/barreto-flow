@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ETAPAS_ATE_PROTOCOLO, etapa, type RegistroHistorico } from '../../flow/dominio';
 import type { SemanaIndicadores } from '../../flow/indicadores';
 import { api } from '../../services/painelApi';
+import { Dica } from '../Dica';
 import { Alerta, Cartao, Titulo, Vazio, dataBR, horaBR, plural, usarPainel } from './ui';
 
 export const ListaHistorico: React.FC<{ itens: RegistroHistorico[]; semCliente?: boolean }> = ({ itens }) =>
@@ -13,8 +14,8 @@ export const ListaHistorico: React.FC<{ itens: RegistroHistorico[]; semCliente?:
         <li key={h.id} className="flex flex-col gap-1 py-3 text-sm sm:flex-row sm:gap-5">
           <time className="w-28 shrink-0 tabular-nums text-ink/60">{horaBR(h.criadoEm)}</time>
           <div className="min-w-0">
-            <p><strong className="font-semibold">{h.usuarioNome}</strong> · {h.texto}</p>
-            {h.pastaPara && <p className="mt-0.5 text-xs text-ink/60">Pasta: {h.pastaDe ? `${h.pastaDe} → ` : ''}{h.pastaPara}</p>}
+            <p><strong className="font-semibold">{h.usuarioNome}:</strong> {h.texto}</p>
+            {h.pastaPara && <p className="mt-0.5 text-xs text-ink/60">Pasta: {h.pastaDe ? `de ${h.pastaDe} para ` : ''}{h.pastaPara}</p>}
           </div>
         </li>
       ))}
@@ -45,7 +46,7 @@ export function Historico() {
   );
   return (
     <>
-      <Titulo sub={pode('verTudo') ? 'As últimas 300 ações do escritório. Ninguém edita nem apaga.' : 'O que você fez, com data e hora.'}>Histórico</Titulo>
+      <Titulo dica={pode('verTudo') ? 'As últimas 300 ações do escritório. Ninguém edita nem apaga.' : undefined}>Histórico</Titulo>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
         <input aria-label="Buscar no histórico" className="campo sm:max-w-sm" placeholder="Buscar por cliente ou ação" value={busca} onChange={(e) => setBusca(e.target.value)} />
         {pode('verTudo') && (
@@ -76,7 +77,7 @@ export function Indicadores() {
   const etapas = [...ETAPAS_ATE_PROTOCOLO, 'emenda' as const];
   return (
     <>
-      <Titulo sub="Servem para corrigir o fluxo. O painel não mede tempo de tela nem horário conectado.">Indicadores</Titulo>
+      <Titulo>Indicadores</Titulo>
       {erro && <Alerta tom="perigo">{erro}</Alerta>}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {blocos.map(([r, v, s]) => (
@@ -84,8 +85,7 @@ export function Indicadores() {
         ))}
       </div>
       <Cartao className="mt-5">
-        <h2 className="text-lg font-bold">Por semana</h2>
-        <p className="mt-1 text-sm text-ink/65">Casos concluídos em cada etapa e, embaixo, a média de dias úteis.</p>
+        <h2 className="flex items-center gap-2 text-lg font-bold">Por semana <Dica texto="Casos concluídos em cada etapa e, embaixo, a média de dias úteis." /></h2>
         <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Tabela de indicadores por semana">
           <table className="w-full min-w-[760px] text-left text-sm tabular-nums">
             <thead className="text-xs text-ink/65">
