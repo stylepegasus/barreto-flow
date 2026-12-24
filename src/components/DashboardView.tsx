@@ -155,6 +155,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-8">
       <Titulo
+        sub="O que entrou, o que atrasou e o que vence."
+        dica="Vale a planilha oficial. O Bambu só ajusta data e situação da cobrança; a agenda e o Drive servem para conferir."
         acao={
         <div className="flex flex-wrap items-center gap-3 shrink-0">
           <div className="flex items-center gap-2">

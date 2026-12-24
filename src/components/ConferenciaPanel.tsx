@@ -19,18 +19,18 @@ export function ConferenciaPanel({ relatorio, celulas, hojeISO }: { relatorio: P
           {c.estados.map((e) => (
             <li key={e.id} data-testid={`conferencia-${e.id}`} className={`inline-flex items-center gap-1.5 ${e.ok ? 'text-emerald-800' : 'font-semibold text-red-800'}`}>
               {e.ok ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : <AlertTriangle className="h-4 w-4" aria-hidden="true" />}
-              {e.nome}
+              <span>{e.nome}{e.achado && <span className="text-ink/70">, {e.achado}</span>}</span>
             </li>
           ))}
         </ul>
-        {c.pendencias + c.tratado.length > 0 && (
+        {c.fazer.length + c.tratado.length > 0 && (
           <button
             type="button"
             aria-expanded={aberto}
             onClick={() => setAberto(!aberto)}
             className="inline-flex min-h-11 items-center gap-1.5 font-medium hover:text-gold-ink"
           >
-            {c.pendencias ? `${c.pendencias} a resolver` : 'Nada a resolver'}
+            {c.pendencias ? `${c.pendencias} a resolver` : c.fazer.length ? 'Nada urgente' : 'Nada a resolver'}
             <ChevronDown className={`h-4 w-4 text-gold-ink transition-transform ${aberto ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
         )}
@@ -61,15 +61,16 @@ function Grupo({ g }: { g: GrupoConferido }) {
   return (
     <section data-testid={`conferencia-grupo-${g.id}`} className="pt-4">
       <h3 className="flex items-center gap-2 font-sans text-sm font-semibold">
-        {g.titulo} <span className="font-normal tabular-nums text-ink/55">{g.itens.length}</span>
+        {g.titulo} <span className="font-normal tabular-nums text-ink/65">{g.total ?? g.itens.length}</span>
         {g.dica && <Dica texto={g.dica} sobre={g.titulo} />}
       </h3>
+      {g.nota && <p className="text-ink/65">{g.nota}</p>}
       <ul className="mt-1 divide-y divide-ink/8 text-ink/85">
         {visiveis.map((i, n) => (
           <li key={`${n}-${i.texto}`} className="break-words py-2">
             {i.detalhes ? (
               <details>
-                <summary className="cursor-pointer tabular-nums">{i.texto}</summary>
+                <summary className="cursor-pointer tabular-nums">{i.texto}{i.depois && <span className="text-ink/60"> Mais adiante.</span>}</summary>
                 <ul className="mt-1.5 space-y-1 border-l border-gold/60 pl-3 text-ink/70">
                   {i.detalhes.map((d) => <li key={d}>{d}</li>)}
                 </ul>

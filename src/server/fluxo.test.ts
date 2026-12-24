@@ -304,6 +304,72 @@ for (const [urgente, vespera, limite] of [[false, '2026-03-13', '2026-03-16'], [
   });
 }
 
+test('urgência marcada com o caso pausado encurta a espera pelo documento, e desmarcar devolve', async () => {
+  const t = await montar();
+  const { id } = await t.novo();
+  await t.fluxo.faltamDocumentos(id, t.u.luis, { versao: 1, descricao: 'CPF' });
+  const doc = async () => (await t.db.buscar<DocumentoPendente>('documentosPendentes', 'casoId', id))[0];
+  assert.equal((await doc()).limiteEm, '2026-03-16');
+  await t.fluxo.marcarUrgencia(id, t.u.luis, { versao: (await t.caso(id)).versao, urgente: true });
+  assert.equal((await doc()).limiteEm, '2026-03-05');
+  assert.equal((await t.caso(id)).prazoRestante, 1);
+  t.irPara('2026-03-05');
+  await t.fluxo.rotinaDePrazos();
+  assert.equal((await t.caso(id)).etapa, 'pendente_documentacao');
+
+  const outro = (await t.novo({ urgente: true })).id;
+  await t.fluxo.faltamDocumentos(outro, t.u.luis, { versao: 1, descricao: 'CPF' });
+  await t.fluxo.marcarUrgencia(outro, t.u.luis, { versao: (await t.caso(outro)).versao, urgente: false });
+  const [d] = await t.db.buscar<DocumentoPendente>('documentosPendentes', 'casoId', outro);
+  assert.equal(d.limiteEm, somarDiasUteis('2026-03-05', 10, CONFIG_PADRAO.feriados));
+});
+
+test('regras: destinatários e prazos mudam, e o histórico diz o que mudou', async () => {
+  const t = await montar();
+  await recusa(t.fluxo.salvarConfig(t.u.luis, { prazoUrgente: 2 }), 403);
+  const c = await t.fluxo.salvarConfig(t.u.gilmar, { prazoUrgente: 2, cobraDocumentos: 'laura', avisaCasoParado: 'luis', recebeDecisao: 'ninguem' });
+  assert.deepEqual([c.prazoUrgente, c.cobraDocumentos, c.avisaCasoParado, c.recebeDecisao], [2, 'laura', 'luis', CONFIG_PADRAO.recebeDecisao]);
+  const { id } = await t.novo({ urgente: true });
+  assert.equal((await t.caso(id)).prazoEm, '2026-03-04');
+  await t.fluxo.faltamDocumentos(id, t.u.luis, { versao: 1, descricao: 'CPF' });
+  assert.equal((await t.abertas(id))[0].responsavelId, 'laura');
+  const h = await t.db.buscar<{ id: string; texto: string }>('historico', 'acao', 'configuracao');
+  assert.match(h[0].texto, /prazo urgente; quem cobra documentos; quem avalia caso parado/);
+});
+
+test('nome da pasta muda no Drive e na configuração juntos; falha não muda nenhum', async () => {
+  const t = await montar();
+  const { id } = await t.novo();
+  const pastas = () => t.fluxo.config().then((c) => c.pastas);
+  await t.fluxo.salvarConfig(t.u.gilmar, { pastas: { contrato: '01- Contratos' } });
+  assert.equal(await t.ondeEsta(id), '01- Contratos');
+  assert.deepEqual((await t.fluxo.verificarPastas()).divergencias, []);
+  await t.concluir(id);
+  assert.equal(await t.ondeEsta(id), CONFIG_PADRAO.pastas.minuta);
+
+  // Nome de outra etapa: duas etapas não dividem a mesma pasta.
+  await recusa(t.fluxo.salvarConfig(t.u.gilmar, { pastas: { contrato: CONFIG_PADRAO.pastas.minuta } }), 400, /nome próprio/);
+  const doDrive = async () => [...t.api.pastas.values()].map((p) => p.nome);
+  for (const falha of ['antes', 'depois'] as const) {
+    t.api.falhar = falha;
+    await recusa(t.fluxo.salvarConfig(t.u.gilmar, { pastas: { emenda: 'Emendas 2', contrato: 'Outra' } }), 502, /Drive/);
+    assert.equal((await pastas()).contrato, '01- Contratos', falha);
+    assert.ok((await doDrive()).includes('01- Contratos') && !(await doDrive()).includes('Outra') && !(await doDrive()).includes('Emendas 2'), falha);
+  }
+});
+
+test('histórico: o motor só acrescenta, e nenhum registro muda depois', async () => {
+  const t = await montar();
+  const id = await t.ate('protocolo');
+  const antes = await t.db.buscar<{ id: string }>('historico', 'casoId', id);
+  const foto = new Map(antes.map((h) => [h.id, JSON.stringify(h)]));
+  await t.concluir(id);
+  await t.fluxo.marcarUrgencia(id, t.u.gilmar, { versao: (await t.caso(id)).versao, urgente: true }).catch(() => undefined);
+  const depois = await t.db.buscar<{ id: string }>('historico', 'casoId', id);
+  assert.ok(depois.length > antes.length);
+  for (const [k, v] of foto) assert.equal(JSON.stringify(depois.find((h) => h.id === k)), v);
+});
+
 test('decisão do Gilmar: insistir, seguir e encerrar', async () => {
   const t = await montar();
   const { id } = await t.novo();

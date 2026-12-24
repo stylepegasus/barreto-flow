@@ -2,8 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ETAPAS_ATE_PROTOCOLO, etapa, type RegistroHistorico } from '../../flow/dominio';
 import type { SemanaIndicadores } from '../../flow/indicadores';
 import { api } from '../../services/painelApi';
-import { Dica } from '../Dica';
-import { Alerta, Cartao, Titulo, Vazio, dataBR, horaBR, plural, usarPainel } from './ui';
+import { Alerta, Cartao, Subtitulo, Titulo, Vazio, dataBR, horaBR, plural, usarPainel } from './ui';
 
 export const ListaHistorico: React.FC<{ itens: RegistroHistorico[]; semCliente?: boolean }> = ({ itens }) =>
   itens.length === 0 ? (
@@ -46,7 +45,12 @@ export function Historico() {
   );
   return (
     <>
-      <Titulo dica={pode('verTudo') ? 'As últimas 300 ações do escritório. Ninguém edita nem apaga.' : undefined}>Histórico</Titulo>
+      <Titulo
+        sub="Quem fez o quê e quando. Ninguém edita nem apaga."
+        dica={pode('verTudo') ? 'Mostra as últimas 300 ações do escritório. O histórico inteiro de um caso fica na ficha dele.' : 'Mostra as suas últimas 200 ações.'}
+      >
+        Histórico
+      </Titulo>
       <div className="mb-4 flex flex-col gap-3 sm:flex-row">
         <input aria-label="Buscar no histórico" className="campo sm:max-w-sm" placeholder="Buscar por cliente ou ação" value={busca} onChange={(e) => setBusca(e.target.value)} />
         {pode('verTudo') && (
@@ -77,7 +81,7 @@ export function Indicadores() {
   const etapas = [...ETAPAS_ATE_PROTOCOLO, 'emenda' as const];
   return (
     <>
-      <Titulo>Indicadores</Titulo>
+      <Titulo sub="Mede o andamento dos casos, não o tempo de tela de ninguém.">Indicadores</Titulo>
       {erro && <Alerta tom="perigo">{erro}</Alerta>}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {blocos.map(([r, v, s]) => (
@@ -85,7 +89,7 @@ export function Indicadores() {
         ))}
       </div>
       <Cartao className="mt-5">
-        <h2 className="flex items-center gap-2 text-lg font-bold">Por semana <Dica texto="Casos concluídos em cada etapa e, embaixo, a média de dias úteis." /></h2>
+        <Subtitulo nota="Concluídos em cada etapa e, embaixo, a média em dias úteis.">Por semana</Subtitulo>
         <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Tabela de indicadores por semana">
           <table className="w-full min-w-[760px] text-left text-sm tabular-nums">
             <thead className="text-xs text-ink/65">

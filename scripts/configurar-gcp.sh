@@ -3,14 +3,15 @@
 #   bash scripts/configurar-gcp.sh --plano    só lê e mostra o plano
 #   bash scripts/configurar-gcp.sh            mostra o plano e pergunta antes
 #   bash scripts/configurar-gcp.sh --sim      não pergunta
-# O serviço que atende a equipe hoje (ORIGEM) é apenas lido: se ainda não houver
-# serviço em REGIAO, ele nasce como cópia. Pode rodar de novo. Não apaga nada.
+# A produção é REGIAO (southamerica-east1). O painel só liga com PAINEL=true; sem
+# isso, fica como está. ORIGEM é o serviço antigo, que só redireciona: é lido
+# apenas se não houver serviço em REGIAO. Pode rodar de novo. Não apaga nada.
 set -euo pipefail
 
 PROJETO="${PROJETO:-gen-lang-client-0925403191}"
 SERVICO="${SERVICO:-barreto-flow-git}"
-ORIGEM="${ORIGEM:-europe-west1}"          # onde está o serviço ativo: só leitura
-REGIAO="${REGIAO:-southamerica-east1}"    # região do serviço novo
+REGIAO="${REGIAO:-southamerica-east1}"    # produção
+ORIGEM="${ORIGEM:-europe-west1}"          # serviço antigo: só leitura, nunca publicação
 LOCAL_BANCO="${LOCAL_BANCO:-$REGIAO}"     # não dá para mudar depois de criado
 BANCO="${BANCO:-barreto-flow}"
 SEGREDOS=(GEMINI_API_KEY ZAPSIGN_API_TOKEN APPS_SCRIPT_SECRET ANTHROPIC_API_KEY DRIVE_OAUTH_CLIENT_SECRET DRIVE_OAUTH_REFRESH_TOKEN)
@@ -20,7 +21,7 @@ passo() { printf '\n== %s\n' "$*"; }
 
 command -v python3 >/dev/null || { echo "Falta python3."; exit 1; }
 if [ "$REGIAO" = "$ORIGEM" ]; then
-  echo "REGIAO é a do serviço ativo ($ORIGEM). Este script não altera o serviço ativo."; exit 1
+  echo "$ORIGEM só redireciona. A produção é em southamerica-east1."; exit 1
 fi
 umask 077
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -42,6 +43,9 @@ else:
     e = env.get(q[1]); print("ausente" if e is None else "segredo" if "valueFrom" in e else "texto", end="")
 PY
 }
+
+PAINEL="${PAINEL:-$([ -z "$EXISTE" ] || ler texto PAINEL_ENABLED)}"
+[ "$PAINEL" = true ] || PAINEL=false
 
 NUMERO="$(g projects describe "$PROJETO" --format='value(projectNumber)')"
 CONTA="$(ler conta)"
@@ -82,7 +86,7 @@ Vou:
  2. criar o banco "$BANCO" em $LOCAL_BANCO, com proteção contra exclusão,
     recuperação de 7 dias e cópia diária guardada por 4 semanas;
  3. guardar as chaves no Secret Manager;
- 4. pôr no ar o serviço de $REGIAO com o painel ligado e a rotina das 7h12.
+ 4. atualizar o serviço de $REGIAO com o painel $([ "$PAINEL" = true ] && echo "LIGADO e a rotina das 7h12" || echo "desligado (para ligar: PAINEL=true)").
 Drive, publicações, Claude, e-mail e cobrança continuam desligados.
 TXT
 [ "${1:-}" != "--plano" ] || exit 0
@@ -124,7 +128,7 @@ EXTRA=()
 if [ ${#POR[@]} -gt 0 ]; then
   EXTRA=(--remove-env-vars="$(juntar "${TIRAR[@]}")" --update-secrets="$(juntar "${POR[@]}")")
 fi
-VARS=("PAINEL_ENABLED=true" "FIRESTORE_DATABASE_ID=$BANCO" "FIRESTORE_PROJECT_ID=$PROJETO" "TEAM_EMAILS=$EQUIPE"
+VARS=("PAINEL_ENABLED=$PAINEL" "FIRESTORE_DATABASE_ID=$BANCO" "FIRESTORE_PROJECT_ID=$PROJETO" "TEAM_EMAILS=$EQUIPE"
   "APP_URL=$URL" "CLOUD_RUN_REGION=$REGIAO" "SCHEDULER_AUDIENCE=$URL" "SCHEDULER_SERVICE_ACCOUNT=$AGENDADOR")
 if [ -n "$EXISTE" ]; then
   # Se a revisão nova não subir, o Cloud Run mantém a atual atendendo.
@@ -164,6 +168,8 @@ PY
     --member=allUsers --role=roles/run.invoker >/dev/null
 fi
 
+# Com o painel desligado, o endereço da rotina não existe.
+if [ "$PAINEL" = true ]; then
 passo "Rotina diária"
 g iam service-accounts describe "$AGENDADOR" >/dev/null 2>&1 || {
   g iam service-accounts create flow-agendador --display-name="Barreto Flow: rotina diária"
@@ -174,8 +180,9 @@ g scheduler jobs "$ACAO" http flow-diario --location="$REGIAO" --schedule="12 7 
   --time-zone=America/Sao_Paulo --uri="$URL/api/jobs/diario" --http-method=POST \
   --oidc-service-account-email="$AGENDADOR" --oidc-token-audience="$URL" \
   --attempt-deadline=300s --max-retry-attempts=3 >/dev/null
+fi
 
 passo "Conferência"
 curl -fsS --max-time 30 "$URL/api/health"; echo
 echo "Pronto: $URL"
-echo "Agora: Firebase Console > Authentication > Settings > Authorized domains > incluir ${URL#https://}"
+echo "Confira em Firebase Console > Authentication > Settings > Authorized domains se consta ${URL#https://}"

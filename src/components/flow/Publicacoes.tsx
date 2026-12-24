@@ -1,25 +1,30 @@
 import React, { useState } from 'react';
 import { ExternalLink, Plus, RefreshCw } from 'lucide-react';
-import { NOME_TIPO_PUBLICACAO, TIPOS_PUBLICACAO, etapa, type Publicacao, type TipoPublicacao } from '../../flow/dominio';
+import { NOME_TIPO_PUBLICACAO, TIPOS_PUBLICACAO, etapa, type Publicacao, type SituacaoPublicacao, type TipoPublicacao } from '../../flow/dominio';
 import { Alerta, Botao, Campo, Cartao, Etiqueta, Janela, LinkBotao, Marcar, Titulo, Vazio, dataBR, horaBR, plural, usarPainel } from './ui';
 
-const SITUACAO: Record<string, string> = {
-  sem_cadastro: 'Processo sem cadastro',
-  sem_teor: 'Teor indisponível',
-  nao_classificada: 'Classificar à mão',
-};
+/** A fila comum e a separada. Nenhuma publicação some: ou está aqui, ou foi distribuída. */
+const FILAS: { id: Exclude<SituacaoPublicacao, 'distribuida'>; nome: string; nota: string }[] = [
+  { id: 'nova', nome: 'Prontas para confirmar', nota: 'Confira o tipo sugerido e confirme.' },
+  { id: 'sem_cadastro', nome: 'Sem cadastro', nota: 'O número não é de nenhum caso. Vincule antes de distribuir.' },
+  { id: 'sem_teor', nome: 'Segredo ou sem teor', nota: 'O tribunal não liberou o texto. Leia no processo e escreva o que foi determinado.' },
+  { id: 'nao_classificada', nome: 'Não classificadas', nota: 'Sem sugestão automática. Escolha o tipo.' },
+];
 const textoPuro = (s: string) => s.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/[ \t]+/g, ' ').trim();
 
 export function Publicacoes() {
   const { p, pode, agir } = usarPainel();
   const [nova, setNova] = useState(false);
+  const [escolhida, setEscolhida] = useState<SituacaoPublicacao | null>(null);
   const fila = [...p.publicacoes].sort((a, b) => a.dataDisponibilizacao.localeCompare(b.dataDisponibilizacao));
-  const separadas = fila.filter((x) => x.situacao !== 'nova');
-  const prontas = fila.filter((x) => x.situacao === 'nova');
+  const grupos = FILAS.map((f) => ({ ...f, itens: fila.filter((x) => x.situacao === f.id) }));
+  // A fila escolhida pode esvaziar enquanto a pessoa trabalha: passa para a próxima com item.
+  const atual = grupos.find((g) => g.id === escolhida && g.itens.length) ?? grupos.find((g) => g.itens.length);
   return (
     <>
       <Titulo
-        dica={pode('distribuir') ? 'Nada vira tarefa sem a sua confirmação. O painel não calcula prazo legal.' : 'Só o Gilmar distribui.'}
+        sub={pode('distribuir') ? 'Nada vira tarefa sem a sua confirmação.' : 'Você acompanha; quem distribui é o Gilmar.'}
+        dica="O painel não calcula prazo legal: quem confere informa a data. Nenhuma publicação é descartada."
         acao={pode('distribuir') && (
           <div className="flex flex-wrap gap-2">
             {p.busca?.ligada && <Botao onClick={() => agir('/publicacoes/buscar', {}, { ok: 'Busca concluída.' })}><RefreshCw className="h-4 w-4" /> Buscar agora</Botao>}
@@ -41,12 +46,25 @@ export function Publicacoes() {
         )}
       </div>
 
-      {fila.length === 0 && <Vazio>Nenhuma publicação esperando conferência.</Vazio>}
-      {prontas.length > 0 && <div className="space-y-5">{prontas.map((x) => <CartaoPublicacao key={x.id} pub={x} />)}</div>}
-      {separadas.length > 0 && (
+      {!atual && <Vazio>Nenhuma publicação esperando conferência.</Vazio>}
+      {atual && (
         <>
-          <h2 className="mb-4 mt-8 text-lg font-bold">Fila separada ({separadas.length})</h2>
-          <div className="space-y-5">{separadas.map((x) => <CartaoPublicacao key={x.id} pub={x} />)}</div>
+          <div role="group" aria-label="Filas" className="-mx-4 flex gap-1 overflow-x-auto border-b border-ink/12 px-4 sm:mx-0 sm:px-0">
+            {grupos.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                aria-pressed={g.id === atual.id}
+                disabled={!g.itens.length}
+                onClick={() => setEscolhida(g.id)}
+                className={`-mb-px flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm outline-offset-[-2px] disabled:text-ink/45 ${g.id === atual.id ? 'border-gold font-semibold' : 'border-transparent text-ink/70 enabled:hover:text-ink'}`}
+              >
+                {g.nome} <span className="tabular-nums text-ink/55">{g.itens.length}</span>
+              </button>
+            ))}
+          </div>
+          <p className="my-4 text-sm text-ink/70">{atual.nota}</p>
+          <div className="space-y-5">{atual.itens.map((x) => <CartaoPublicacao key={x.id} pub={x} />)}</div>
         </>
       )}
     </>
@@ -74,7 +92,6 @@ function CartaoPublicacao({ pub }: { pub: Publicacao }) {
   return (
     <Cartao>
       <div className="flex flex-wrap items-center gap-2">
-        {SITUACAO[pub.situacao] && <Etiqueta tom="alerta">{SITUACAO[pub.situacao]}</Etiqueta>}
         <Etiqueta>{pub.tribunal || 'Tribunal não informado'}</Etiqueta>
         <span className="text-xs text-ink/65">Disponibilizada em {dataBR(pub.dataDisponibilizacao)}</span>
       </div>

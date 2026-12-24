@@ -7,6 +7,8 @@ export interface ItemMenu {
   nome: string;
   icone: LucideIcon;
   contagem?: number;
+  /** Itens seguidos do mesmo grupo ficam juntos, separados por uma linha. */
+  grupo?: string;
   /** Telas internas: só aparecem quando a seção está aberta. */
   itens?: { id: string; nome: string }[];
 }
@@ -50,7 +52,8 @@ function Conteudo({ itens, ativo, onIr, usuario, tema, onTema, onSair, onFechar 
       </div>
 
       <nav aria-label="Navegação principal" className="flex-1">
-        {itens.map(({ id, nome, icone: Icone, contagem, itens: internas }) => {
+        {itens.map(({ id, nome, icone: Icone, contagem, grupo, itens: internas }, n) => {
+          const abreGrupo = n > 0 && grupo !== itens[n - 1].grupo;
           const aberta = internas?.some((i) => i.id === ativo) ?? false;
           const atual = ativo === id;
           const abrir = (destino: string) => () => {
@@ -58,7 +61,8 @@ function Conteudo({ itens, ativo, onIr, usuario, tema, onTema, onSair, onFechar 
             onFechar();
           };
           return (
-            <div key={id}>
+            <div key={id} className={abreGrupo ? 'mt-3 border-t border-white/10 pt-3' : undefined}>
+              {abreGrupo && grupo && itens[n + 1]?.grupo === grupo && <p className="px-3 pb-1 text-xs text-[#E5E5E5]/60">{grupo}</p>}
               <button
                 type="button"
                 aria-current={atual ? 'page' : undefined}

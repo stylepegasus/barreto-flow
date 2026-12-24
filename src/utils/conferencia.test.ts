@@ -95,11 +95,11 @@ test('Bambu abate a cobrança sem mexer no total oficial', () => {
   assert.match(grupo(c, 'oficial')!.itens[0].texto, /Mariana Prado/);
   // Realinhada e fora da cobrança já estão tratadas: não entram na conta do que falta.
   assert.ok(c.tratado.some((g) => g.id === 'realinhadas') && c.tratado.some((g) => g.id === 'fora'));
-  assert.equal(c.pendencias, c.fazer.reduce((n, g) => n + g.itens.length, 0));
+  assert.equal(c.pendencias, c.fazer.reduce((n, g) => n + g.itens.filter((i) => !i.depois).length, 0));
   assert.ok(!c.fazer.some((g) => g.id === 'realinhadas' || g.id === 'fora'));
 });
 
-test('agenda: só pede lançamento até 30 dias, reunido por data', () => {
+test('agenda: mostra todas as parcelas sem evento por data; só conta até 30 dias', () => {
   const c = montarConferencia(
     ler(
       { 'Helena Quintela': ['2027-01-10', '2027-03-10'], 'Mariana Prado': ['2027-01-10'], 'Olívia Sampaio': ['2027-01-20'] },
@@ -109,10 +109,13 @@ test('agenda: só pede lançamento até 30 dias, reunido por data', () => {
     HOJE
   );
   const lancar = grupo(c, 'agenda-lancar')!;
-  assert.deepEqual(lancar.itens.map((i) => i.texto), ['10/01/2027: 2 parcelas.']);
+  assert.deepEqual(lancar.itens.map((i) => i.texto), ['10/01/2027: 2 parcelas.', '10/03/2027: 1 parcela.']);
+  assert.deepEqual(lancar.itens.map((i) => Boolean(i.depois)), [false, true]);
   assert.deepEqual(lancar.itens[0].detalhes, ['Helena Quintela, parcela 1/2', 'Mariana Prado, parcela 1/1']);
-  assert.deepEqual(grupo(c, 'agenda-depois')!.itens.map((i) => i.texto), ['10/03/2027: 1 parcela.']);
-  assert.ok(c.tratado.some((g) => g.id === 'agenda-depois'));
+  assert.equal(lancar.total, '3 parcelas em 2 datas');
+  assert.equal(c.estados.find((e) => e.id === 'agenda')!.achado, '3 parcelas sem evento');
+  // As três clientes sem pasta no Drive e a data próxima; a de março não conta.
+  assert.equal(c.pendencias, (grupo(c, 'drive')?.itens.length ?? 0) + 1);
 });
 
 test('evento da agenda sem dono nunca some', () => {

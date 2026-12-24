@@ -654,10 +654,15 @@ export class Fluxo {
           throw new ErroFluxo(409, 'A urgência é marcada no contrato ou na execução.');
         }
         const caso = { ...ctx.caso, urgente: p.urgente === true };
+        const { feriados } = ctx.cfg;
         const dias = prazoDaEtapa(caso, ctx.cfg);
-        if (!caso.pausado && dias !== null) caso.prazoEm = somarDiasUteis(caso.entrouNaEtapaEm, dias, ctx.cfg.feriados);
+        if (dias !== null) caso.prazoEm = somarDiasUteis(caso.entrouNaEtapaEm, dias, feriados);
+        // Pausado: muda o que resta da etapa e até quando se espera o cliente.
+        if (caso.pausado && caso.prazoEm && caso.pausadoEm) caso.prazoRestante = diasUteisEntre(caso.pausadoEm, caso.prazoEm, feriados);
+        const espera = limiteDocumentos(caso.urgente, ctx.cfg);
         return {
           caso,
+          docs: ctx.docs.map((d) => ({ ...d, limiteEm: somarDiasUteis(d.solicitadoEm, espera, feriados) })),
           acao: 'urgencia',
           texto: `${caso.urgente ? 'Marcou como urgente' : 'Retirou a urgência'}: ${caso.cliente}`,
         };
@@ -1677,28 +1682,91 @@ export class Fluxo {
       nova.substitutos[e] = pessoa(obj(p.substitutos)[e], nova.substitutos[e]);
       if (nova.responsaveis[e] === nova.substitutos[e]) throw new ErroFluxo(400, `${defEtapa(e).nome}: o substituto não pode ser o próprio responsável.`);
     }
+    nova.prazoUrgente = dias(p.prazoUrgente, nova.prazoUrgente);
     nova.limiteDocumentos = dias(p.limiteDocumentos, nova.limiteDocumentos);
     nova.limiteDocumentosUrgente = dias(p.limiteDocumentosUrgente, nova.limiteDocumentosUrgente);
+    for (const k of ['cobraDocumentos', 'avisaCasoParado', 'recebeDecisao', 'recebeAudiencia'] as const) nova[k] = pessoa(p[k], nova[k]);
+    const trocas: { de: string; para: string }[] = [];
+    for (const e of Object.keys(nova.pastas) as EtapaId[]) {
+      const nome = texto(obj(p.pastas)[e], 80);
+      if (!nome || nome === nova.pastas[e]) continue;
+      trocas.push({ de: nova.pastas[e], para: nome });
+      nova.pastas[e] = nome;
+    }
+    if (new Set(Object.values(nova.pastas).map(normalizar)).size < Object.keys(nova.pastas).length) {
+      throw new ErroFluxo(400, 'Cada etapa precisa de uma pasta com nome próprio.');
+    }
     if (Array.isArray(p.feriados)) nova.feriados = [...new Set(p.feriados.filter(dataValida))].sort();
     if (typeof p.claudeAutorizado === 'boolean' && p.claudeAutorizado !== Boolean(atual.claudeAutorizadoEm)) {
       nova.claudeAutorizadoEm = p.claudeAutorizado ? this.agoraISO() : null;
       nova.claudeAutorizadoPor = p.claudeAutorizado ? ator.id : null;
     }
-    await this.db.transacao(async (tx) => {
-      tx.gravar('configuracoes', { id: 'geral', ...nova });
-      const claude = Boolean(nova.claudeAutorizadoEm) !== Boolean(atual.claudeAutorizadoEm);
-      this.historico(tx, ator, {
-        acao: 'configuracao',
-        texto: claude
-          ? `${nova.claudeAutorizadoEm ? 'Autorizou' : 'Suspendeu'} o envio de publicações ao Claude`
-          : 'Alterou as configurações do painel',
+    const claude = Boolean(nova.claudeAutorizadoEm) !== Boolean(atual.claudeAutorizadoEm);
+    const mudou = descreverMudancas(atual, nova);
+    // O nome muda primeiro no Drive: se ele falhar, a configuração fica como está.
+    const desfazer = await this.renomearPastas(trocas);
+    try {
+      await this.db.transacao(async (tx) => {
+        tx.gravar('configuracoes', { id: 'geral', ...nova });
+        this.historico(tx, ator, {
+          acao: 'configuracao',
+          texto: claude
+            ? `${nova.claudeAutorizadoEm ? 'Autorizou' : 'Suspendeu'} o envio de publicações ao Claude`
+            : `Alterou as regras do painel${mudou.length ? `: ${mudou.join('; ')}` : ''}`,
+        });
       });
-    });
+    } catch (e) {
+      await desfazer();
+      throw e;
+    }
     return nova;
+  }
+
+  /** Renomeia pastas de etapa no Drive e devolve como voltar atrás. */
+  private async renomearPastas(trocas: { de: string; para: string }[]): Promise<() => Promise<void>> {
+    const { pastas } = this;
+    const feitas: { de: string; para: string }[] = [];
+    const desfazer = async () => {
+      for (const t of feitas.reverse()) await pastas!.renomearEtapa(t.para, t.de).catch(() => undefined);
+    };
+    if (!pastas) return desfazer;
+    try {
+      for (const t of trocas) {
+        // Antes da chamada: se o tempo esgotar depois de o Drive renomear, também volta.
+        feitas.push(t);
+        await pastas.renomearEtapa(t.de, t.para);
+      }
+    } catch (e) {
+      await desfazer();
+      throw new ErroFluxo(502, `As regras não foram salvas porque o Drive não renomeou a pasta. ${e instanceof Error ? e.message : ''}`.trim(), 'drive');
+    }
+    return desfazer;
   }
 }
 
 // ------------------------------------------------------------------- Auxiliares
+
+/** O que mudou na configuração, para o histórico dizer mais do que "alterou". */
+function descreverMudancas(antes: Configuracao, depois: Configuracao): string[] {
+  const saida: string[] = [];
+  for (const e of Object.keys(depois.prazos) as EtapaTrabalho[]) {
+    const nome = defEtapa(e).nome;
+    if (antes.responsaveis[e] !== depois.responsaveis[e]) saida.push(`responsável de ${nome}`);
+    if (antes.substitutos[e] !== depois.substitutos[e]) saida.push(`substituto de ${nome}`);
+    if (antes.prazos[e] !== depois.prazos[e]) saida.push(`prazo de ${nome} de ${antes.prazos[e]} para ${depois.prazos[e]}`);
+  }
+  for (const e of Object.keys(depois.pastas) as EtapaId[]) {
+    if (antes.pastas[e] !== depois.pastas[e]) saida.push(`pasta “${antes.pastas[e]}” para “${depois.pastas[e]}”`);
+  }
+  if (antes.prazoUrgente !== depois.prazoUrgente) saida.push('prazo urgente');
+  if (antes.limiteDocumentos !== depois.limiteDocumentos || antes.limiteDocumentosUrgente !== depois.limiteDocumentosUrgente) saida.push('espera por documentos');
+  if (antes.cobraDocumentos !== depois.cobraDocumentos) saida.push('quem cobra documentos');
+  if (antes.avisaCasoParado !== depois.avisaCasoParado) saida.push('quem avalia caso parado');
+  if (antes.recebeDecisao !== depois.recebeDecisao) saida.push('quem recebe decisão');
+  if (antes.recebeAudiencia !== depois.recebeAudiencia) saida.push('quem recebe audiência');
+  if (antes.feriados.join() !== depois.feriados.join()) saida.push('feriados');
+  return saida;
+}
 
 const semTeor = (t: string) =>
   t.replace(/<[^>]+>/g, '').trim().length < 15 ||

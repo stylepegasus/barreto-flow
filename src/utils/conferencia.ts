@@ -20,26 +20,36 @@ export interface EstadoConferencia {
   ok: boolean;
   /** Por que não está conferido. Fica sempre visível. */
   motivo?: string;
+  /** O que a leitura achou. */
+  achado?: string;
 }
 export interface ItemConferido {
   texto: string;
   /** Linhas reunidas neste item. */
   detalhes?: string[];
+  /** Aparece para planejar; não conta como pendência. */
+  depois?: boolean;
 }
 export interface GrupoConferido {
   id: string;
   titulo: string;
+  /** Uma linha curta, sempre visível. */
+  nota?: string;
+  /** Regra mais longa, atrás do "!". */
   dica?: string;
+  /** Substitui a contagem de itens no título. */
+  total?: string;
   itens: ItemConferido[];
 }
 export interface Conferencia {
   estados: EstadoConferencia[];
   fazer: GrupoConferido[];
   tratado: GrupoConferido[];
-  /** Quantos itens faltam fazer. */
+  /** Quantos itens faltam fazer agora. */
   pendencias: number;
 }
 
+const parcelas = (n: number) => `${n} ${n === 1 ? 'parcela' : 'parcelas'}`;
 const dataBR = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
 const itens = (textos: string[]): ItemConferido[] => textos.map((texto) => ({ texto }));
 
@@ -70,6 +80,7 @@ export function montarConferencia(
   const agendaLida = Boolean(r.calendarAudit?.verificavel);
   const motivoControle = avisoControle(c);
 
+  const semEvento = agendaLida ? [...agenda.parcelasSemEvento].sort((a, b) => a.vencimento.localeCompare(b.vencimento)) : [];
   const estados: EstadoConferencia[] = [
     { id: 'controle', nome: motivoControle ? 'Bambu não conferido' : 'Bambu conferido', ok: !motivoControle, motivo: motivoControle },
     {
@@ -83,6 +94,7 @@ export function montarConferencia(
       nome: agendaLida ? 'Agenda conferida' : 'Agenda não conferida',
       ok: agendaLida,
       motivo: agendaLida ? undefined : (agenda.naoConferida ?? 'Esta leitura não trouxe a agenda.'),
+      achado: semEvento.length ? `${parcelas(semEvento.length)} sem evento` : undefined,
     },
   ];
 
@@ -97,12 +109,11 @@ export function montarConferencia(
     (a.severidade === 'warning' && (!a.evento.dataISO || a.evento.dataISO >= hojeISO));
 
   const limite = limiteParaLancar(hojeISO);
-  const semEvento = agendaLida ? agenda.parcelasSemEvento : [];
-  const porData = (lista: typeof semEvento): ItemConferido[] =>
-    reunir(lista, (p) => p.vencimento).map(([dia, x]) => ({
-      texto: `${dataBR(dia)}: ${x.length} ${x.length === 1 ? 'parcela' : 'parcelas'}.`,
-      detalhes: x.map((p) => `${p.clienteNome}, parcela ${p.numero}/${p.total}`),
-    }));
+  const lancar: ItemConferido[] = reunir(semEvento, (p) => p.vencimento).map(([dia, x]) => ({
+    texto: `${dataBR(dia)}: ${parcelas(x.length)}.`,
+    detalhes: x.map((p) => `${p.clienteNome}, parcela ${p.numero}/${p.total}`),
+    ...(dia > limite ? { depois: true } : {}),
+  }));
 
   const semPasta = r.driveUnavailable
     ? []
@@ -116,49 +127,51 @@ export function montarConferencia(
     {
       id: 'baixa',
       titulo: 'Dar baixa na planilha oficial',
-      dica: 'Pagas no Bambu. Já saíram da cobrança; falta o registro na oficial.',
+      nota: 'Pagas no Bambu. Já saíram da cobrança.',
       itens: [...itens((c?.aguardandoBaixa ?? []).map((i) => i.texto)), ...doControle((x) => DAR_BAIXA.has(x))],
     },
-    { id: 'oficial', titulo: 'Atualizar a planilha oficial', itens: doControle((x) => NA_OFICIAL.has(x)) },
+    { id: 'oficial', titulo: 'Atualizar a planilha oficial', nota: 'Desistência ou contrato novo que só está no Bambu.', itens: doControle((x) => NA_OFICIAL.has(x)) },
     {
       id: 'controle',
       titulo: 'Acertar no Bambu',
+      nota: 'A linha não bate com a planilha oficial.',
       itens: doControle((x) => !DAR_BAIXA.has(x) && !NA_OFICIAL.has(x)),
     },
-    { id: 'contratos', titulo: 'Conferir contrato ou ação', dica: 'Não suspende a cobrança.', itens: itens((c?.conferencia ?? []).map(descreverConferencia)) },
+    { id: 'contratos', titulo: 'Conferir contrato ou ação', nota: 'Não suspende a cobrança.', itens: itens((c?.conferencia ?? []).map(descreverConferencia)) },
     {
       id: 'agenda-lancar',
       titulo: 'Lançar na agenda',
-      dica: `Vencidas ou a vencer em ${DIAS_PARA_LANCAR} dias, sem cobrança na agenda.`,
-      itens: porData(semEvento.filter((p) => p.vencimento <= limite)),
+      nota: 'Parcelas sem evento, reunidas por vencimento.',
+      dica: `Conta como pendência o que já venceu ou vence em ${DIAS_PARA_LANCAR} dias. O resto aparece para você planejar.`,
+      total: `${parcelas(semEvento.length)} em ${lancar.length} ${lancar.length === 1 ? 'data' : 'datas'}`,
+      itens: lancar,
     },
-    { id: 'agenda-corrigir', titulo: 'Corrigir na agenda', itens: itens(eventos.filter(pedeAcao).map((a) => a.mensagem)) },
+    { id: 'agenda-corrigir', titulo: 'Corrigir na agenda', nota: 'Vale a planilha oficial.', itens: itens(eventos.filter(pedeAcao).map((a) => a.mensagem)) },
     {
       id: 'nomes',
       titulo: 'Acertar o nome',
-      dica: 'Vale a grafia da planilha oficial.',
+      nota: 'Vale a grafia da planilha oficial.',
       itens: itens(agenda.nomesDivergentes.filter((n) => n.severidade === 'warning').map(descreverNomeDivergente)),
     },
-    { id: 'drive', titulo: 'Sem pasta válida no Drive', itens: itens(semPasta) },
+    { id: 'drive', titulo: 'Sem pasta válida no Drive', nota: 'Falta o link ou a pasta não foi encontrada.', itens: itens(semPasta) },
     {
       id: 'celulas',
       titulo: 'Corrigir célula na planilha oficial',
-      dica: 'Ficam fora da conta até a correção.',
+      nota: 'Ficam fora da conta até a correção.',
       itens: itens(celulas.map((x) => `${x.clientName}, ${x.scope}, campo ${x.field}: "${x.rawValue || 'vazio'}". ${x.reason}`)),
     },
   ]);
   const tratado = comItens([
-    { id: 'realinhadas', titulo: 'Realinhadas', dica: 'Cobrar só na nova data. O contrato não mudou.', itens: porCliente(c?.realinhadas ?? []) },
-    { id: 'fora', titulo: 'Fora da cobrança', dica: 'Protesto, arquivada ou desistência. O saldo segue no total oficial.', itens: itens((c?.foraDaCobranca ?? []).map((i) => i.texto)) },
+    { id: 'realinhadas', titulo: 'Realinhadas', nota: 'Cobrar só na nova data. O contrato não mudou.', itens: porCliente(c?.realinhadas ?? []) },
+    { id: 'fora', titulo: 'Fora da cobrança', nota: 'Protesto, arquivada ou desistência. O saldo segue no total oficial.', itens: itens((c?.foraDaCobranca ?? []).map((i) => i.texto)) },
     {
       id: 'baixas-ok',
       titulo: 'Baixas confirmadas',
       itens: c?.baixasConfirmadas ? itens([`${c.baixasConfirmadas} pagamentos do Bambu já estão na planilha oficial.`]) : [],
     },
-    { id: 'agenda-passada', titulo: 'Agenda, sem ação', dica: 'Eventos que já passaram ou só informam.', itens: itens(eventos.filter((a) => !pedeAcao(a)).map((a) => a.mensagem)) },
-    { id: 'agenda-depois', titulo: 'Agenda, a lançar depois', dica: `Vencem em mais de ${DIAS_PARA_LANCAR} dias.`, itens: porData(semEvento.filter((p) => p.vencimento > limite)) },
+    { id: 'agenda-passada', titulo: 'Agenda, sem ação', nota: 'Eventos que já passaram ou só informam.', itens: itens(eventos.filter((a) => !pedeAcao(a)).map((a) => a.mensagem)) },
     { id: 'nomes-acento', titulo: 'Nome com acento diferente', itens: itens(agenda.nomesDivergentes.filter((n) => n.severidade === 'info').map(descreverNomeDivergente)) },
   ]);
 
-  return { estados, fazer, tratado, pendencias: fazer.reduce((n, g) => n + g.itens.length, 0) };
+  return { estados, fazer, tratado, pendencias: fazer.reduce((n, g) => n + g.itens.filter((i) => !i.depois).length, 0) };
 }

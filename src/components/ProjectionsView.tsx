@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Titulo } from './flow/ui';
-import { Dica } from './Dica';
 import {
   Bar,
   BarChart,
@@ -139,6 +138,7 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
     <div className="space-y-8">
       {/* Header */}
       <Titulo
+        sub="Quanto fechar por mês e quanto deve entrar."
         dica={`Base da planilha: ticket médio de ${formatCurrencyBRL(baseline.averageTicket)} em ${baseline.averageInstallments}x, com ${baseline.observedDefaultPct.toFixed(1).replace('.', ',')}% de inadimplência.`}
       >
         Metas
@@ -238,8 +238,8 @@ export const ProjectionsView: React.FC<ProjectionsViewProps> = ({
               <h2 className="font-serif text-lg font-bold text-ink">
                 Metas do mês
               </h2>
-              <Dica texto="As metas ficam salvas só neste navegador." />
             </div>
+            <p className="mt-0.5 text-sm text-ink/65">Ficam salvas só neste navegador.</p>
           </div>
 
           <form

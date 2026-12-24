@@ -162,8 +162,12 @@ export class ApiDriveFalsa implements ApiDrive {
     return { id: this.adicionar(nome, paiId), nome, paiId };
   }
   async renomear(id: string, nome: string) {
+    const falha = this.falhar;
+    this.falhar = null;
+    if (falha === 'antes') throw new ErroDrive('Falha simulada do Drive.');
     const p = this.pastas.get(id);
     if (p) p.nome = nome;
+    if (falha === 'depois') throw new ErroDrive('Tempo esgotado simulado.');
   }
 }
 
@@ -251,6 +255,20 @@ export class GerenteDePastas {
 
   async criarPastaDoCliente(nome: string, nomeEtapa: string): Promise<string> {
     return (await this.api.criar(nome, await this.idDaPasta(nomeEtapa))).id;
+  }
+
+  /** Troca o nome da pasta de uma etapa. Não cria, não junta e não apaga. */
+  async renomearEtapa(de: string, para: string): Promise<void> {
+    const raiz = await this.pastasDaRaiz(true);
+    const iguais = (nome: string) => raiz.filter((p) => normalizar(p.nome) === normalizar(nome));
+    const [atual] = iguais(de);
+    const ocupada = iguais(para).find((p) => p.id !== atual?.id);
+    if (atual && ocupada) throw new ErroDrive(`Já existe uma pasta chamada “${para}”.`);
+    // Alguém já renomeou no Drive: a configuração só acompanha.
+    if (!atual && ocupada) return;
+    if (!atual) throw new ErroDrive(`A pasta “${de}” não existe dentro da pasta principal.`);
+    this.cache = null;
+    await this.api.renomear(atual.id, para);
   }
 
   async subpastas(): Promise<{ pasta: PastaDrive; clientes: PastaDrive[] }[]> {

@@ -206,6 +206,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     <div className="space-y-6">
       {/* Header */}
       <Titulo
+        sub="Contrato, parcelas e documentos de cada cliente."
         acao={
         <div className="flex flex-wrap items-center gap-3">
           {onRefreshZapSign && (

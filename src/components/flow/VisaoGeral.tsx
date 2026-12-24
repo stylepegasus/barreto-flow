@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
-import { ETAPAS, diasDeAtraso, diasUteisEntre, etapa, ordenarCasos, urgenteAgora, type Caso } from '../../flow/dominio';
-import { Dica } from '../Dica';
+import { ETAPAS, NOME_TAREFA, diasDeAtraso, diasUteisEntre, etapa, ordenarCasos, urgenteAgora, type Caso } from '../../flow/dominio';
 import { AcoesGestao } from './Caso';
-import { Botao, Cartao, Etiqueta, Prazo, Titulo, plural, usarPainel } from './ui';
+import { Botao, Cartao, Etiqueta, Prazo, Subtitulo, Titulo, plural, usarPainel } from './ui';
 
 export function VisaoGeral() {
   const { p, nome, abrirCaso } = usarPainel();
@@ -17,11 +16,11 @@ export function VisaoGeral() {
     .map((u) => {
       // A emenda aparece como tarefa; contar também o caso dobraria a carga.
       const itens = [
-        ...p.casos.filter((c) => c.responsavelId === u.id && c.etapa !== 'emenda' && !c.pausado).map((c) => ({ ...c, desde: c.entrouNaEtapaEm })),
-        ...p.tarefas.filter((t) => t.responsavelId === u.id).map((t) => ({ ...t, pausado: false, desde: t.criadaEm.slice(0, 10) })),
-      ];
+        ...p.casos.filter((c) => c.responsavelId === u.id && c.etapa !== 'emenda' && !c.pausado).map((c) => ({ ...c, casoId: c.id as string | null, urgente: urgenteAgora(c), desde: c.entrouNaEtapaEm, oQue: etapa(c.etapa).nome })),
+        ...p.tarefas.filter((t) => t.responsavelId === u.id).map((t) => ({ ...t, pausado: false, desde: t.criadaEm.slice(0, 10), oQue: NOME_TAREFA[t.tipo] })),
+      ].sort((a, b) => Number(b.urgente) - Number(a.urgente) || a.desde.localeCompare(b.desde));
       const maisAntiga = itens.map((i) => i.desde).sort()[0];
-      return { u, total: itens.length, atrasados: itens.filter(atraso).length, dias: maisAntiga ? diasUteisEntre(maisAntiga, p.hoje, p.config.feriados) : 0 };
+      return { u, itens, total: itens.length, atrasados: itens.filter(atraso).length, dias: maisAntiga ? diasUteisEntre(maisAntiga, p.hoje, p.config.feriados) : 0 };
     })
     .sort((a, b) => b.total - a.total);
   const maximo = Math.max(1, ...carga.map((c) => c.total));
@@ -34,14 +33,14 @@ export function VisaoGeral() {
 
   return (
     <>
-      <Titulo>Visão geral</Titulo>
+      <Titulo sub="Quem está com o quê, por pessoa e por etapa.">Visão geral</Titulo>
 
       <Cartao>
-        <h2 className="flex items-center gap-2 text-lg font-bold">Carga da equipe <Dica texto="Casos e tarefas abertos por pessoa. Casos aguardando documentos não contam." /></h2>
+        <Subtitulo nota="Clique no nome para ver a fila. Caso aguardando documento não conta.">Carga da equipe</Subtitulo>
         <ul className="mt-4 space-y-3">
-          {carga.map(({ u, total, atrasados, dias }) => (
+          {carga.map(({ u, itens, total, atrasados, dias }) => (
             <li key={u.id} className="grid grid-cols-[6.5rem_1fr] items-center gap-x-4 gap-y-1 text-sm sm:grid-cols-[8rem_1fr_17rem]">
-              <button type="button" className="min-h-11 text-left font-medium hover:text-gold-ink" aria-pressed={quem === u.id} onClick={() => setQuem(quem === u.id ? '' : u.id)}>{u.nome}</button>
+              <button type="button" className="min-h-11 text-left font-medium hover:text-gold-ink" aria-expanded={quem === u.id} onClick={() => setQuem(quem === u.id ? '' : u.id)}>{u.nome}</button>
               <div aria-hidden="true" className="flex h-3 gap-0.5" title={`${total} no total, ${atrasados} em atraso`}>
                 {total - atrasados > 0 && <span className="rounded-r bg-gold" style={{ width: `${((total - atrasados) / maximo) * 100}%` }} />}
                 {atrasados > 0 && <span className="rounded-r bg-[#D9534A]" style={{ width: `${(atrasados / maximo) * 100}%` }} />}
@@ -49,6 +48,19 @@ export function VisaoGeral() {
               <p className="col-start-2 text-ink/75 sm:col-start-3">
                 {total === 0 ? 'Livre' : `${plural(total, 'pendência', 'pendências')}${atrasados ? `, ${atrasados} em atraso` : ''}${dias > 0 ? `; a mais antiga há ${plural(dias, 'dia útil', 'dias úteis')}` : ''}`}
               </p>
+              {quem === u.id && total > 0 && (
+                <ul aria-label={`Fila de ${u.nome}`} className="col-span-full mb-2 divide-y divide-ink/10 rounded-xl border border-ink/12 bg-sunken/60 px-4">
+                  {itens.map((i) => (
+                    <li key={i.id}>
+                      <button type="button" disabled={!i.casoId} onClick={() => i.casoId && abrirCaso(i.casoId)} className="grid min-h-12 w-full items-center gap-x-4 gap-y-1 py-2 text-left enabled:hover:text-gold-ink sm:grid-cols-[1fr_1fr_13rem]">
+                        <span className="font-medium">{i.cliente}</span>
+                        <span className="text-ink/75">{i.oQue}</span>
+                        <span className="flex flex-wrap gap-1.5 sm:justify-end">{i.urgente && <Etiqueta tom="perigo">Urgente</Etiqueta>}<Prazo item={i} /></span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           ))}
         </ul>

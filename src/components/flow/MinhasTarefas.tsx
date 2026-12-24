@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { FolderOpen, MessageCircle, Plus } from 'lucide-react';
 import type { TarefaNaTela } from '../../flow/contrato';
+import { Dica } from '../Dica';
 import {
   NOME_TAREFA,
   ateProtocolo,
+  diasDeAtraso,
   diasUteisEntre,
   etapa,
   etapasParaDevolver,
@@ -12,29 +14,39 @@ import {
   urgenteAgora,
   type Caso,
   type EtapaId,
+  type EtapaTrabalho,
 } from '../../flow/dominio';
 import { NovoCaso } from './Caso';
 import {
-  Alerta, Botao, Campo, Cartao, Etiqueta, LinkBotao, Marcar, NomeEtapa, Prazo, Titulo, Vazio,
+  Alerta, Botao, Campo, Cartao, Etiqueta, LinkBotao, Marcar, NomeEtapa, Prazo, Subtitulo, Titulo, Vazio,
   dataBR, linkPasta, linkWhats, plural, usarPainel,
 } from './ui';
 
 export function MinhasTarefas({ irPara }: { irPara: (tela: string) => void }) {
-  const { p, pode } = usarPainel();
+  const { p, pode, nome, abrirCaso } = usarPainel();
   const [novo, setNovo] = useState(false);
   const eu = p.usuario.id;
+  const meusCasos = p.casos.filter((c) => c.responsavelId === eu && ateProtocolo(c.etapa));
+  const minhasTarefas = p.tarefas.filter((t) => t.responsavelId === eu);
+  const atrasados = [...meusCasos, ...minhasTarefas].filter((x) => diasDeAtraso(x, p.hoje, p.config.feriados) > 0).length;
+  const partes = [
+    meusCasos.length ? plural(meusCasos.length, 'caso', 'casos') : '',
+    minhasTarefas.length ? plural(minhasTarefas.length, 'tarefa', 'tarefas') : '',
+  ].filter(Boolean).join(' e ');
+  // Da minha etapa, mas com o substituto ou com quem assina.
+  const comOutro = p.casos.filter((c) => c.responsavelId && c.responsavelId !== eu && p.config.responsaveis[c.etapa as EtapaTrabalho] === eu);
   const itens = [
-    ...p.casos
-      .filter((c) => c.responsavelId === eu && ateProtocolo(c.etapa))
+    ...meusCasos
       .map((c) => ({ id: c.id, urgente: urgenteAgora(c), parado: c.pausado, desde: c.entrouNaEtapaEm, no: <CartaoCaso caso={c} /> })),
-    ...p.tarefas
-      .filter((t) => t.responsavelId === eu)
+    ...minhasTarefas
       .map((t) => ({ id: t.id, urgente: t.urgente, parado: false, desde: t.criadaEm.slice(0, 10), no: <CartaoTarefa tarefa={t} /> })),
   ].sort((a, b) => Number(a.parado) - Number(b.parado) || Number(b.urgente) - Number(a.urgente) || a.desde.localeCompare(b.desde));
 
   return (
     <>
       <Titulo
+        sub={partes ? `${partes} com você${atrasados ? `, ${atrasados} em atraso` : ''}.` : undefined}
+        dica="Urgentes primeiro; depois, os mais antigos. Ao concluir, o caso e a pasta seguem para a próxima pessoa."
         acao={pode('criarCaso') && <Botao variante="ouro" onClick={() => setNovo(true)}><Plus className="h-4 w-4" /> Novo caso</Botao>}
       >
         Minhas tarefas
@@ -58,9 +70,26 @@ export function MinhasTarefas({ irPara }: { irPara: (tela: string) => void }) {
         <div className="grid items-start gap-5 xl:grid-cols-2">{itens.map((i) => <React.Fragment key={i.id}>{i.no}</React.Fragment>)}</div>
       )}
 
+      {comOutro.length > 0 && (
+        <Cartao className="mt-6">
+          <Subtitulo nota="Da sua etapa, hoje com outra pessoa.">Com o substituto</Subtitulo>
+          <ul className="mt-2 divide-y divide-ink/10">
+            {comOutro.map((c) => (
+              <li key={c.id}>
+                <button type="button" onClick={() => abrirCaso(c.id)} className="flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-1 py-2 text-left text-sm hover:text-gold-ink">
+                  <span className="font-medium">{c.cliente}</span>
+                  <span className="text-ink/70">{etapa(c.etapa).nome}, com {nome(c.responsavelId)}</span>
+                  <Prazo item={c} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Cartao>
+      )}
+
       {p.apoio.length > 0 && (
         <Cartao className="mt-6">
-          <h2 className="text-lg font-bold">Onde você pode ajudar</h2>
+          <Subtitulo nota="Você está sem pendência.">Onde você pode ajudar</Subtitulo>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-ink/80">{p.apoio.map((a) => <li key={a}>{a}</li>)}</ul>
         </Cartao>
       )}
@@ -95,6 +124,17 @@ function CartaoCaso({ caso }: { caso: Caso }) {
     (prepara && !assina) ||
     (protocolo && !prepara && !formatarProcesso(numero));
 
+  const espera = diasUteisEntre(caso.pausadoEm ?? p.hoje, p.hoje, p.config.feriados);
+  // Vale também com o caso pausado: a urgência encurta a espera pelo cliente.
+  const marcaUrgencia = (caso.etapa === 'contrato' || caso.etapa === 'execucao') && (
+    <div className="mt-2 flex items-center gap-2 border-t border-ink/10 pt-2">
+      <Marcar marcado={caso.urgente} onChange={(v) => void enviar('urgencia', { urgente: v })}>
+        Via urgente{caso.etapa === 'contrato' ? ' (há pedido de liminar de alimentos)' : ''}
+      </Marcar>
+      <Dica sobre="via urgente" texto={`Só para liminar de alimentos ou rito da prisão. Prazo de ${plural(p.config.prazoUrgente, 'dia útil', 'dias úteis')} por etapa e espera de ${p.config.limiteDocumentosUrgente} dias úteis por documento.`} />
+    </div>
+  );
+
   return (
     <Cartao>
       <div className="flex flex-wrap items-center gap-2">
@@ -121,17 +161,21 @@ function CartaoCaso({ caso }: { caso: Caso }) {
       {caso.pausado ? (
         <div className="mt-4">
           <Alerta>
-            Aguardando documentos há {plural(Math.max(0, diasUteisEntre(caso.pausadoEm ?? p.hoje, p.hoje, p.config.feriados)), 'dia útil', 'dias úteis')}:{' '}
+            Aguardando documentos {espera > 0 ? `há ${plural(espera, 'dia útil', 'dias úteis')}` : 'desde hoje'}:{' '}
             {caso.faltaDocumento}. {nome(p.config.cobraDocumentos)} está cobrando o cliente.
           </Alerta>
+          {marcaUrgencia}
         </div>
       ) : (
         <>
           <div className="mt-4 space-y-1">
             {itens.map((i) => (
-              <Marcar key={i.id} marcado={marcados.includes(i.id)} onChange={(v) => setMarcados((m) => (v ? [...m, i.id] : m.filter((x) => x !== i.id)))}>
-                {i.texto}
-              </Marcar>
+              <div key={i.id} className="flex items-center gap-2">
+                <Marcar marcado={marcados.includes(i.id)} onChange={(v) => setMarcados((m) => (v ? [...m, i.id] : m.filter((x) => x !== i.id)))}>
+                  {i.texto}
+                </Marcar>
+                {i.id === 'numerados' && <Dica sobre="ordem dos documentos" texto="Ordem: 1. inicial; 2. procuração; 3. hipossuficiência; 4. residência; do 5 em diante, os demais." />}
+              </div>
             ))}
           </div>
 
@@ -149,17 +193,11 @@ function CartaoCaso({ caso }: { caso: Caso }) {
               <Marcar tipo="radio" nome={`rito-${caso.id}`} marcado={rito === 'penhora'} onChange={() => setRito('penhora')}>Penhora</Marcar>
             </fieldset>
           )}
-          {(caso.etapa === 'contrato' || caso.etapa === 'execucao') && (
-            <div className="mt-2 border-t border-ink/10 pt-2">
-              <Marcar marcado={caso.urgente} onChange={(v) => void enviar('urgencia', { urgente: v })}>
-                Via urgente{caso.etapa === 'contrato' ? ' (há pedido de liminar de alimentos)' : ''}
-              </Marcar>
-            </div>
-          )}
+          {marcaUrgencia}
           {protocolo && (
             <div className="mt-3 space-y-3">
-              <p className="rounded-xl bg-sunken px-4 py-3 text-xs leading-relaxed text-ink/75">
-                Ordem dos documentos: 1. inicial; 2. procuração; 3. hipossuficiência; 4. residência; do 5 em diante, os demais.
+              <p className="text-sm text-ink/70">
+                {prepara ? 'Você organiza e confere. Quem assina e registra é o advogado.' : 'Assine no site do tribunal, com o seu certificado. O painel não pede senha.'}
               </p>
               {prepara ? (
                 <Campo rotulo="Quem vai assinar">
@@ -169,7 +207,7 @@ function CartaoCaso({ caso }: { caso: Caso }) {
                   </select>
                 </Campo>
               ) : (
-                <Campo rotulo="Número do processo" ajuda="Assine e protocole no tribunal com o seu certificado. Depois, informe o número aqui.">
+                <Campo rotulo="Número do processo" ajuda="Informe depois de protocolar. O painel confere o formato e o dígito.">
                   <input className="campo tabular-nums" inputMode="numeric" placeholder="0000000-00.0000.0.00.0000" value={numero}
                     onChange={(e) => setNumero(e.target.value)} onBlur={() => setNumero((n) => formatarProcesso(n) ?? n)} />
                 </Campo>
@@ -199,6 +237,11 @@ function CartaoCaso({ caso }: { caso: Caso }) {
               <Campo rotulo={aberto === 'devolver' ? 'Motivo (obrigatório)' : 'O que falta pedir ao cliente'}>
                 <textarea className="campo" rows={2} maxLength={500} value={texto} onChange={(e) => setTexto(e.target.value)} />
               </Campo>
+              <p className="text-sm text-ink/65">
+                {aberto === 'devolver'
+                  ? 'O motivo aparece no cartão de quem recebe, e o prazo recomeça.'
+                  : `O prazo para. Sem resposta em ${caso.urgente ? p.config.limiteDocumentosUrgente : p.config.limiteDocumentos} dias úteis, o Gilmar decide.`}
+              </p>
               <Botao variante="ouro" disabled={!texto.trim()}
                 onClick={() => (aberto === 'devolver' ? enviar('devolver', { para, motivo: texto }) : enviar('faltam-documentos', { descricao: texto }))}>
                 {aberto === 'devolver' ? 'Confirmar devolução' : `Pausar e avisar ${nome(p.config.cobraDocumentos)}`}
@@ -249,10 +292,11 @@ function CartaoTarefa({ tarefa: t }: { tarefa: TarefaNaTela }) {
       <p className="mt-3 max-h-48 overflow-y-auto whitespace-pre-line text-sm leading-relaxed text-ink/85">{t.descricao}</p>
 
       {t.tipo === 'decidir_sem_resposta' ? (
-        <div className="mt-5 flex flex-wrap gap-2">
+        <div className="mt-5 flex flex-wrap items-center gap-2">
           <Botao variante="ouro" onClick={() => agir(`${url}/decidir`, { opcao: 'insistir' })}>Insistir com o cliente</Botao>
           <Botao onClick={() => agir(`${url}/decidir`, { opcao: 'seguir' })}>Seguir sem o documento</Botao>
           <Botao variante="perigo" onClick={() => agir(`${url}/decidir`, { opcao: 'encerrar' })}>Encerrar o caso</Botao>
+          <Dica sobre="a decisão" texto="Insistir cobra de novo pelo mesmo prazo. Seguir devolve o caso à etapa em que parou. Encerrar leva a pasta para os encerrados, sem apagar nada." />
         </div>
       ) : (
         <>

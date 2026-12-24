@@ -211,6 +211,14 @@ export function mapearProcessos(
 
 // ------------------------------------------------------------ Consulta na tela
 
+/** A mesma pessoa escrita com maiúsculas ou acento diferentes é uma cliente só. */
+export const chaveCliente = (p: Pick<Processo, 'cliente'>) => (p.cliente === 'Sem nome' ? '' : semAcento(p.cliente));
+
+export const contarClientes = (lista: Processo[]) => new Set(lista.map(chaveCliente).filter(Boolean)).size;
+
+export const outrosDoCliente = (lista: Processo[], p: Processo) =>
+  chaveCliente(p) ? lista.filter((x) => x.id !== p.id && chaveCliente(x) === chaveCliente(p)) : [];
+
 /** Pede decisão: reprotocolar é "sim" ou ainda está para conferir. */
 export const paraReprotocolar = (p: Processo) => p.reprotocolar === 'sim' || p.reprotocolar === 'conferir';
 

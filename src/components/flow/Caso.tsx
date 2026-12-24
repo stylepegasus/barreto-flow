@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FolderOpen, MessageCircle } from 'lucide-react';
-import { etapa, urgenteAgora, type EtapaTrabalho, type RegistroHistorico } from '../../flow/dominio';
+import { NOME_TAREFA, etapa, urgenteAgora, type EtapaTrabalho, type RegistroHistorico } from '../../flow/dominio';
 import { api } from '../../services/painelApi';
 import {
   Alerta, Botao, Campo, Etiqueta, Janela, LinkBotao, Marcar, NomeEtapa, Prazo, dataBR, linkPasta, linkWhats, usarPainel,
@@ -8,13 +8,14 @@ import {
 import { ListaHistorico } from './Historico';
 
 export function NovoCaso({ onFechar }: { onFechar: () => void }) {
-  const { p, agir } = usarPainel();
+  const { p, agir, nome } = usarPainel();
   // A mesma chave em todos os envios desta janela impede caso e pasta em dobro.
   const chave = useRef(crypto.randomUUID()).current;
   const [f, setF] = useState({ cliente: '', telefone: '', assunto: 'Alimentos', tipo: 'acao_nova', urgente: false, notas: '', pastaDriveId: '' });
   const mudar = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   return (
     <Janela titulo="Novo caso" onFechar={onFechar}>
+      <p className="mb-4 text-sm text-ink/70">Começa em Contrato, com {nome(p.config.responsaveis.contrato)}.</p>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <Campo rotulo="Nome do cliente" ajuda="Só o nome. Avisos como “falta CPF” vão nas anotações."><input className="campo" value={f.cliente} onChange={mudar('cliente')} maxLength={160} /></Campo>
@@ -70,11 +71,14 @@ export function FichaCaso({ id, onFechar }: { id: string; onFechar: () => void }
   const zap = linkWhats(caso.telefone);
   const origem = p.casos.find((c) => c.id === caso.casoOrigemId);
   const ligadas = p.casos.filter((c) => c.casoOrigemId === caso.id);
+  const tarefas = p.tarefas.filter((t) => t.casoId === caso.id);
+  const fora = p.verificacao?.divergencias.find((d) => d.casoId === caso.id);
   const linhas: [string, React.ReactNode][] = [
     ['Com quem está', caso.responsavelId ? nome(caso.responsavelId) : 'Ninguém'],
     ['Entrou na etapa', dataBR(caso.entrouNaEtapaEm)],
     ['Processo', caso.numeroProcesso ?? 'Ainda sem número'],
     ['Telefone', caso.telefone || 'Não informado'],
+    ...(p.drive.ligado ? [['Pasta no Drive', caso.pastaDriveId ? p.config.pastas[caso.etapa] : 'Sem pasta'] as [string, string]] : []),
     ['Tipo', caso.tipo === 'execucao' ? `Cumprimento de sentença${caso.rito ? ` (${caso.rito === 'prisao' ? 'prisão' : 'penhora'})` : ''}` : 'Ação nova'],
     ...(caso.processoOrigem || origem ? [['Origem', caso.processoOrigem ?? origem!.cliente] as [string, string]] : []),
     ...(ligadas.length ? [['Execuções ligadas', ligadas.map((l) => etapa(l.etapa).nome).join(', ')] as [string, string]] : []),
@@ -90,6 +94,8 @@ export function FichaCaso({ id, onFechar }: { id: string; onFechar: () => void }
       </div>
       {caso.faltaDocumento && caso.pausado && <div className="mt-4"><Alerta>Falta: {caso.faltaDocumento}</Alerta></div>}
       {caso.motivoDevolucao && <div className="mt-4"><Alerta>Devolvido por {caso.devolvidoPor}: {caso.motivoDevolucao}</Alerta></div>}
+
+      {fora && <div className="mt-4"><Alerta tom="perigo">Pasta fora do lugar: deveria estar em {fora.esperada}{fora.atual ? `, está em ${fora.atual}` : ' e não foi encontrada'}.</Alerta></div>}
 
       <dl className="mt-5 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
         {linhas.map(([k, v]) => <div key={k}><dt className="text-xs text-ink/60">{k}</dt><dd className="mt-0.5 break-words">{v}</dd></div>)}
@@ -131,7 +137,23 @@ export function FichaCaso({ id, onFechar }: { id: string; onFechar: () => void }
         </div>
       )}
 
-      <h3 className="mb-3 mt-8 text-base font-bold">Histórico</h3>
+      {tarefas.length > 0 && (
+        <section className="mt-8">
+          <h3 className="text-base font-bold">Tarefas abertas</h3>
+          <ul className="mt-1 divide-y divide-ink/10">
+            {tarefas.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5 text-sm">
+                <span className="font-medium">{NOME_TAREFA[t.tipo]}</span>
+                <span className="text-ink/70">com {nome(t.responsavelId)}</span>
+                <Prazo item={t} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <h3 className="mb-1 mt-8 text-base font-bold">Histórico</h3>
+      <p className="mb-2 text-sm text-ink/65">Registro permanente: ninguém edita nem apaga.</p>
       {erroHist ? <Alerta tom="perigo">{erroHist}</Alerta> : hist ? <ListaHistorico itens={hist} semCliente /> : <p className="text-sm text-ink/60">Carregando...</p>}
     </Janela>
   );
@@ -153,9 +175,12 @@ export function AcoesGestao({ casoId }: { casoId: string }) {
       {vai && pode('passarSubstituto') && <Botao onClick={() => agir(url('substituto'), { versao: caso.versao })}>Passar para {nome(vai)}</Botao>}
       {caso.etapa === 'ativo' && pode('abrirExecucao') && (!jaTem || pode('configurar')) && (
         confirmar ? (
+          <span className="flex flex-wrap items-center gap-2 text-sm text-ink/70">
+          Caso novo para {nome(p.config.responsaveis.execucao)}, com pasta própria. Este processo fica onde está.
           <Botao variante="ouro" onClick={async () => {
             if (await agir(url('abrir-execucao'), { versao: caso.versao, confirmar: true }, { ok: `Execução aberta: ${caso.cliente}. Está com ${nome(p.config.responsaveis.execucao)}.` })) setConfirmar(false);
           }}>{jaTem ? 'Já existe uma aberta. Abrir outra?' : 'Confirmar execução'}</Botao>
+          </span>
         ) : <Botao onClick={() => setConfirmar(true)}>Abrir execução</Botao>
       )}
     </>

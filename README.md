@@ -4,12 +4,13 @@ Sistema interno de tarefas do escritório (do contrato ao protocolo, publicaçõ
 
 ## Produção (Google Cloud Run)
 
-- **URL Oficial de Produção (GitHub CI/CD → Cloud Run):** https://barreto-flow-git-ci3amx7gdq-ew.a.run.app
-- **URL Alternativa Cloud Run:** https://barreto-flow-git-137290765564.europe-west1.run.app
-- **Deploy Automático:** Push na branch `main` dispara o Cloud Build (Developer Connect) utilizando o [`Dockerfile`](./Dockerfile) na raiz e publica automaticamente no serviço `barreto-flow-git` (`europe-west1`).
+- **URL oficial:** https://barreto-flow-git-137290765564.southamerica-east1.run.app
+- **URL equivalente:** https://barreto-flow-git-ci3amx7gdq-rj.a.run.app
+- **Publicação:** serviço `barreto-flow-git` em São Paulo, com `gcloud run deploy barreto-flow-git --source=. --region=southamerica-east1`. O gatilho automático está desativado: juntar na `main` não publica. Passo a passo em [`docs/SAO-PAULO.md`](./docs/SAO-PAULO.md).
+- **Endereço antigo:** só redireciona (`302`) para São Paulo, por tempo limitado.
 - **Atenção (`barreto-flow.ai.studio`):** a URL `barreto-flow.ai.studio` aponta para o applet legado do Google AI Studio (`barreto-flow` em `us-east1`), separado do pipeline de produção GitHub/Cloud Run. Para uso diário no escritório, utilize sempre a URL oficial do `barreto-flow-git` acima.
 - **Painel de tarefas (instalar, usar, recuperar):** [`docs/PAINEL.md`](./docs/PAINEL.md).
-- **Mudança para São Paulo (corte e volta):** [`docs/SAO-PAULO.md`](./docs/SAO-PAULO.md).
+- **Publicar, conferir e voltar atrás:** [`docs/SAO-PAULO.md`](./docs/SAO-PAULO.md).
 - **Documentação Operacional e Histórico:** consulte [`docs/OPERATIONS.md`](./docs/OPERATIONS.md).
 
 ## Execução Local

@@ -2,17 +2,19 @@
 
 Documento operacional de produção do **Barreto Flow — Barreto Advocacia Especializada**.
 
-## 1. Ambiente de Produção (Google Cloud Run + CI/CD GitHub)
+## 1. Ambiente de Produção (Google Cloud Run, São Paulo)
 
 | Item | Configuração |
 |---|---|
 | **Aplicação** | Barreto Flow — Barreto Advocacia Especializada |
 | **Projeto GCP / Firebase** | `gen-lang-client-0925403191` (`barret-flow`) |
-| **Serviço Cloud Run (CI/CD)** | `barreto-flow-git` (`europe-west1`) |
-| **URL pública principal** | `https://barreto-flow-git-ci3amx7gdq-ew.a.run.app` |
-| **URL alternativa (`run.app`)** | `https://barreto-flow-git-137290765564.europe-west1.run.app` |
+| **Serviço Cloud Run** | `barreto-flow-git` (`southamerica-east1`) |
+| **URL pública principal** | `https://barreto-flow-git-137290765564.southamerica-east1.run.app` |
+| **URL equivalente** | `https://barreto-flow-git-ci3amx7gdq-rj.a.run.app` |
+| **Serviço antigo** | `europe-west1`: só redireciona (`302`), temporário. Não é alvo de publicação |
+| **Publicação** | `gcloud run deploy barreto-flow-git --source=. --region=southamerica-east1`. Passo a passo em [SAO-PAULO.md](SAO-PAULO.md) |
 | **Repositório GitHub** | `https://github.com/stylepegasus/barreto-flow.git` (branch `main`) |
-| **Gatilho Cloud Build** | `cloudrun-barreto-flow-git-europe-west1-stylepegasus-barreto-sbo` (`southamerica-east1`, Developer Connect → `/Dockerfile`) |
+| **Gatilho Cloud Build** | desativado. Juntar na `main` não publica |
 | **Runtime** | Node.js 22 ESM (`node:22-slim`, `node server.ts`, porta `8080`) |
 | **Escala e recursos** | `1Gi` RAM, `1 vCPU`, `--cpu-boost`, `min-instances=1`, `max-instances=10`, `concurrency=80`, `timeout=300s` |
 | **Health Checks** | `startupProbe` e `livenessProbe` HTTP em `GET /api/health:8080` |
@@ -28,9 +30,9 @@ Consulte [`.env.example`](../.env.example) para o modelo completo. Em produção
 
 ### Domínios Autorizados no Firebase Authentication (Concluído)
 Todos os domínios de Cloud Run e AI Studio foram adicionados em **Firebase Console → Authentication → Settings → Authorized domains**:
-- `barreto-flow-git-ci3amx7gdq-ew.a.run.app`
-- `barreto-flow-git-137290765564.europe-west1.run.app`
-- `barreto-flow.ai.studio`
+- `barreto-flow-git-137290765564.southamerica-east1.run.app`
+- `barreto-flow-git-ci3amx7gdq-rj.a.run.app`
+- `barreto-flow.ai.studio` e os dois endereços antigos, enquanto durar o redirecionamento
 
 ### Contas Autorizadas (Allowlist Exclusiva no Servidor)
 O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspace/*`, `/api/zapsign/signed`, `/api/assistant/chat`) é validado exclusivamente no backend (`src/utils/serverAuth.ts` + `src/utils/authAllowlist.ts` via `process.env.AUTHORIZED_EMAILS`), exigindo verificação criptográfica de ID Token Firebase RS256 e `claims.email_verified === true`. Nenhum e-mail da allowlist nem URL de Apps Script é embutido no bundle público do navegador.
@@ -40,6 +42,8 @@ O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspac
 - **Nota operacional:** o identificador exibido no popup OAuth do Google (ex.: `gen-lang-client-0925403191.firebaseapp.com`) é controlado externamente pelo **Nome Público (Public-facing name)** no Firebase Console e pela **OAuth Consent Screen (Google Auth Platform / Branding)** no Console GCP — já sinalizado para ajuste manual para **"Barreto Flow"**.
 
 ## 4. Histórico Operacional de Validações
+
+Os registros anteriores a 2026-12-24 citam a região antiga. Vale a seção 1.
 
 ### 2026-11-27 — Go-Live Cloud Run via GitHub CI/CD e Validação de Login
 - **Status:** Operacional e validado em produção.
@@ -102,11 +106,21 @@ O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspac
 - **Login** pede só a identidade; Sheets, Drive e Agenda são pedidos apenas na conexão manual.
 - **Identidade visual** do Brand Kit, com tema escuro (padrão) e claro.
 
+### 2026-12-24 — Produção em São Paulo e tarefas separadas por integrante
+- **Região:** produção definitiva em `southamerica-east1`; a antiga só redireciona e o gatilho automático está desativado. `scripts/configurar-gcp.sh` não liga mais o painel sozinho: exige `PAINEL=true`.
+- **Entrada:** Processos mostra o total de processos e de clientes, os outros processos do mesmo cliente e, com o painel ligado, o que está pendente hoje e com quem cada processo está. O mesmo nome com maiúsculas ou acento diferentes conta como um cliente só.
+- **Tarefas:** a Visão geral abre a fila de cada integrante (casos e tarefas, com prazo e urgência). Minhas tarefas mostra também o caso da própria etapa que está com o substituto.
+- **Publicações:** quatro filas separadas: prontas, sem cadastro, segredo ou sem teor, e não classificadas.
+- **Urgência com o caso pausado:** o prazo de espera pelo documento passa a acompanhar a marca de urgente (3 ou 10 dias úteis, contados do pedido).
+- **Equipe e regras:** o Gilmar define também quem cobra documentos, quem avalia caso parado, quem recebe decisão e audiência, o prazo urgente e o nome das pastas. O nome muda no Drive antes de ser gravado; se o Drive falhar, nada é salvo. O histórico diz o que mudou.
+- **Agenda:** todas as parcelas sem evento aparecem reunidas por vencimento. Só conta como pendência o que venceu ou vence em 30 dias.
+- **Textos:** cada tela tem uma linha curta visível; a regra longa fica no "!".
+
 ### 2026-12-24 — 2ª etapa: Processos na entrada, Honorários à parte e telas limpas
 - **Entrada:** o app abre em Processos, lido da planilha "Alimentos - Painel" (`PROCESSOS_SHEET_ID`). Detalhes em [PAINEL.md](PAINEL.md).
 - **Honorários:** um item do menu, com Resumo, Cobranças, Clientes e contratos, Metas e Conexões dentro. Sem a permissão `honorarios` o item não aparece e o servidor responde 403 em cada endereço.
 - **Acesso com o painel desligado:** quem está em `AUTHORIZED_EMAILS` vê processos e honorários. Mantenha nela só Gilmar, Paulo e Luis. `TEAM_EMAILS`, se preenchida, só restringe.
-- **Conferência:** uma faixa no Resumo substitui os três avisos antigos: Bambu, Drive e Agenda conferidos ou não, e a lista do que falta fazer. "Conferida" só aparece com leitura completa; o motivo da falha fica sempre visível. Parcela sem evento na agenda só vira pendência a 30 dias do vencimento. Regra em `src/utils/conferencia.ts`.
+- **Conferência:** uma faixa no Resumo substitui os três avisos antigos: Bambu, Drive e Agenda conferidos ou não, e a lista do que falta fazer. "Conferida" só aparece com leitura completa; o motivo da falha fica sempre visível. Parcela sem evento na agenda aparece sempre, reunida por vencimento, e só vira pendência a 30 dias. Regra em `src/utils/conferencia.ts`.
 - **Abatimento:** o total oficial não muda. "A cobrar" desconta o que o Bambu mostra pago à espera de baixa e o que está fora da cobrança. O item some da lista quando a planilha de origem é corrigida.
 - **Textos:** slogans e explicações saíram. Regra complexa fica no "!" (`src/components/Dica.tsx`). Falha e aviso que muda decisão nunca vão para o "!".
 

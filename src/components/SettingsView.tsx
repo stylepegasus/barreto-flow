@@ -119,7 +119,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <div className="space-y-8 max-w-4xl">
       {/* Header */}
-      <Titulo>Conexões</Titulo>
+      <Titulo sub="O que o app conseguiu ler agora, fonte por fonte.">Conexões</Titulo>
 
       {syncMessage && (
         <div
@@ -245,10 +245,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {/* Leitura com a conta da pessoa */}
       <section className="rounded-xl border border-ink/12 bg-card p-6 space-y-5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <h2 className="flex items-center gap-2 font-serif text-lg font-bold text-ink">
-            Ler com a minha conta Google
-            <Dica texto="Lê a planilha oficial e a pasta de clientes direto no navegador, sem alterar nada." />
-          </h2>
+          <div>
+            <h2 className="font-serif text-lg font-bold text-ink">Ler com a minha conta Google</h2>
+            <p className="mt-0.5 text-sm text-ink/65">Só se a leitura do servidor falhar. Não altera nada.</p>
+          </div>
         </div>
 
         {!googleConnected ? (

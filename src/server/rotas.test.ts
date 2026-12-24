@@ -1,17 +1,18 @@
 /** Permissões conferidas pelo servidor, com login assinado de verdade (chave de teste). */
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import express from 'express';
-import type { Caso, Publicacao, Usuario } from '../flow/dominio.ts';
+import type { Caso, Publicacao, Tarefa, Usuario } from '../flow/dominio.ts';
 import { indicadoresSemanais } from '../flow/indicadores.ts';
 import { criarVerificadorDeAcesso } from './acesso.ts';
 import { ArmazemMemoria } from './armazem.ts';
 import { popularDemo } from './demo.ts';
 import { ApiDriveFalsa, GerenteDePastas } from './drive.ts';
 import { Fluxo } from './fluxo.ts';
-import { chamadaDoAgendador, demoPermitida, lerTeamEmails } from './painel.ts';
+import { chamadaDoAgendador, criarPainel, demoPermitida, lerTeamEmails } from './painel.ts';
 import { lerRespostaDJEN, validarSugestao } from './publicacoes.ts';
 import { criarRotas } from './rotas.ts';
 import { Rotina } from './rotina.ts';
@@ -139,6 +140,47 @@ test('cada linha da tabela de permissões, pelo endereço', async (t) => {
   assert.equal((await s.chamar('paulo', `/casos/${minuta.id}/substituto`, { versao: minuta.versao })).status, 200);
   assert.equal((await s.chamar('luis', `/casos/${ativo.id}/abrir-execucao`, { versao: ativo.versao })).status, 200);
   assert.equal((await s.chamar('gilmar', `/publicacoes/${pub.id}/distribuir`, { tipos: ['outro'] })).status, 200);
+});
+
+test('só o Gilmar decide o caso parado; tarefa de um não é concluída por outro', async (t) => {
+  const s = await subir(t);
+  const c = (await s.fluxo.listas()).casos.find((x) => x.etapa === 'minuta' && !x.pausado)!;
+  assert.equal((await s.chamar('carlos', `/casos/${c.id}/faltam-documentos`, { versao: c.versao, descricao: 'CPF' })).status, 200);
+  await s.fluxo.db.transacao(async (tx) => {
+    const [d] = await tx.buscar<{ id: string; limiteEm: string }>('documentosPendentes', 'casoId', c.id);
+    tx.gravar('documentosPendentes', { ...d, limiteEm: '2026-03-01' });
+  });
+  await s.fluxo.rotinaDePrazos();
+  const abertas = async () => (await s.fluxo.db.buscar<Tarefa>('tarefas', 'casoId', c.id)).filter((x) => x.situacao === 'aberta');
+  const decidir = (await abertas()).find((x) => x.tipo === 'decidir_sem_resposta')!;
+  assert.equal(decidir.responsavelId, 'gilmar');
+  for (const q of ['paulo', 'luis', 'carlos', 'paulo_filho', 'cleide', 'laura']) {
+    assert.equal((await s.chamar(q, `/tarefas/${decidir.id}/decidir`, { opcao: 'seguir' })).status, 403, q);
+  }
+  const cobrar = (await abertas()).find((x) => x.tipo === 'cobrar_documentos')!;
+  assert.ok([403, 404].includes((await s.chamar('laura', `/tarefas/${cobrar.id}/concluir`, {})).status));
+  assert.equal((await s.chamar('gilmar', `/tarefas/${decidir.id}/decidir`, { opcao: 'seguir' })).status, 200);
+});
+
+test('histórico não tem endereço para editar nem apagar', async (t) => {
+  const s = await subir(t);
+  const [h] = (await s.chamar('gilmar', '/historico')).corpo.itens;
+  for (const m of ['PUT', 'PATCH', 'DELETE', 'POST']) {
+    for (const c of ['/historico', `/historico/${h.id}`]) assert.equal((await s.chamar('gilmar', c, { texto: 'x' }, m)).status, 404, `${m} ${c}`);
+  }
+  assert.doesNotMatch(readFileSync(new URL('./rotas.ts', import.meta.url), 'utf8'), /\br\.(delete|patch)\(/);
+});
+
+test('painel e cobrança nascem desligados, e o Firestore nega tudo ao navegador', async () => {
+  const ler = (c: string) => readFileSync(new URL(`../../${c}`, import.meta.url), 'utf8');
+  assert.equal(await criarPainel({ env: {}, projectId: 'teste' }), null);
+  assert.equal(await criarPainel({ env: { PAINEL_ENABLED: '1' }, projectId: 'teste' }), null);
+  assert.match(ler('.env.example'), /^PAINEL_ENABLED="false"$/m);
+  assert.match(ler('.env.example'), /^COBRANCA_TAREFAS="false"$/m);
+  const regras = ler('firestore.rules').match(/^\s*allow .*$/gm)!.map((l) => l.trim());
+  assert.deepEqual(regras, ['allow read, write: if false;']);
+  // Publicação só em São Paulo.
+  for (const c of ['README.md', 'docs/SAO-PAULO.md', 'docs/PAINEL.md', 'docs/OPERATIONS.md']) assert.doesNotMatch(ler(c), /--region=europe/, c);
 });
 
 test('erro do Drive chega à tela em português e avisa Gilmar e Luis', async (t) => {

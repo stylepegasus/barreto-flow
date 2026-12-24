@@ -18,6 +18,7 @@ import { signInAppWithGoogle, signOutGoogleWorkspace, subscribeAppAuth, type Ses
 import { invalidateAppsScriptSyncCache } from './services/googleWorkspace';
 import { ErroApi, api, usePainel } from './services/painelApi';
 import type { Pessoa } from './flow/contrato';
+import type { Permissao } from './flow/dominio';
 import type { ActiveTab } from './types/honorarios';
 import { clearBarretoBrowserStorage, toSafeUiErrorMessage } from './utils/uiSafety';
 
@@ -265,23 +266,24 @@ function Dentro({ sessao, sair, tela, irPara, tema, trocarTema, menu, setMenu }:
   const ctx = useMemo(() => (p ? { p, agir, abrirCaso: setCaso, avisar } : null), [p, agir, avisar]);
 
   const minhas = p ? p.casos.filter((c) => c.responsavelId === p.usuario.id && c.etapa !== 'emenda' && c.etapa !== 'ativo').length + p.tarefas.filter((t) => t.responsavelId === p.usuario.id).length : 0;
-  // O gerenciador de processos é a entrada; honorários só abrem ao clicar.
+  // Processos é a entrada; o trabalho do dia vem junto. Honorários ficam à parte e só abrem ao clicar.
+  const pode = (x: Permissao) => permissoes.includes(x);
   const itens: ItemMenu[] = [
-    ...(permissoes.includes('verProcessos') ? [{ id: 'processos', nome: 'Processos', icone: Scale }] : []),
+    ...(pode('verProcessos') ? [{ id: 'processos', nome: 'Processos', icone: Scale, grupo: 'Trabalho' }] : []),
     ...(usaPainel ? [
-        { id: 'tarefas', nome: 'Minhas tarefas', icone: CheckSquare, contagem: minhas },
-        ...(permissoes.includes('verPublicacoes') ? [{ id: 'publicacoes', nome: 'Publicações', icone: Newspaper, contagem: p?.publicacoes.length }] : []),
-        ...(permissoes.includes('verTudo')
+        { id: 'tarefas', nome: 'Minhas tarefas', icone: CheckSquare, contagem: minhas, grupo: 'Trabalho' },
+        ...(pode('verTudo') ? [{ id: 'geral', nome: 'Visão geral', icone: Kanban, grupo: 'Trabalho' }] : []),
+        ...(pode('verPublicacoes') ? [{ id: 'publicacoes', nome: 'Publicações', icone: Newspaper, contagem: p?.publicacoes.length, grupo: 'Trabalho' }] : []),
+        ...(pode('verTudo')
           ? [
-              { id: 'geral', nome: 'Visão geral', icone: Kanban },
-              { id: 'pastas', nome: 'Pastas no Drive', icone: Folder, contagem: p?.verificacao?.divergencias.length },
-              { id: 'indicadores', nome: 'Indicadores', icone: Gauge },
+              { id: 'pastas', nome: 'Pastas no Drive', icone: Folder, contagem: p?.verificacao?.divergencias.length, grupo: 'Controle' },
+              { id: 'indicadores', nome: 'Indicadores', icone: Gauge, grupo: 'Controle' },
             ]
           : []),
-        { id: 'historico', nome: 'Histórico', icone: History },
-        ...(permissoes.includes('configurar') ? [{ id: 'equipe', nome: 'Equipe e regras', icone: UsersRound }] : []),
+        { id: 'historico', nome: 'Histórico', icone: History, grupo: pode('verTudo') ? 'Controle' : 'Trabalho' },
+        ...(pode('configurar') ? [{ id: 'equipe', nome: 'Equipe e regras', icone: UsersRound, grupo: 'Controle' }] : []),
       ] : []),
-    ...(permissoes.includes('honorarios') ? [{ id: 'h-dashboard', nome: 'Honorários', icone: Wallet, itens: HONORARIOS }] : []),
+    ...(pode('honorarios') ? [{ id: 'h-dashboard', nome: 'Honorários', icone: Wallet, itens: HONORARIOS, grupo: 'Honorários' }] : []),
   ];
   const todos = itens.flatMap((i) => i.itens ?? [i]);
   const atual = todos.find((i) => i.id === tela)?.id ?? todos[0]?.id;
@@ -371,7 +373,7 @@ function Dentro({ sessao, sair, tela, irPara, tema, trocarTema, menu, setMenu }:
           <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pb-28 pt-6 sm:px-6 lg:pt-8">
             {atual === 'processos' ? (
               <PainelCtx.Provider value={ctx}>
-                <Processos aoPerderAcesso={(m) => void sair(m)} />
+                <Processos irPara={irPara} aoPerderAcesso={(m) => void sair(m)} />
                 {ctx && caso && <FichaCaso id={caso} onFechar={() => setCaso(null)} />}
               </PainelCtx.Provider>
             ) : !ctx ? (

@@ -94,8 +94,8 @@ export function leitorDeProcessosDemo(): LeitorDeProcessos {
   ];
   const NOMES = ['Amanda', 'Beatriz', 'Camila', 'Daniela', 'Eduarda', 'Fernanda', 'Gabriela', 'Helena', 'Isabela', 'Juliana', 'Karina', 'Larissa', 'Mariana', 'Natália', 'Olívia', 'Patrícia'];
   const CLASSES = ['Alimentos (Lei 5.478/68)', 'Alimentos (Lei 5.478/68)', 'Cumprimento de sentença de alimentos', 'Guarda', 'Alimentos (Lei 5.478/68)', 'Divórcio'];
-  const linha = (n: number, uf: string, orgao: string, op: { situacao?: string; reprotocolar?: string; extincao?: string; passivo?: boolean; habilitacao?: string; obs?: string } = {}) => {
-    const nome = `${NOMES[(n - 1) % NOMES.length]} ${n <= 14 ? 'Exemplo' : 'Modelo'}`;
+  const linha = (n: number, uf: string, orgao: string, op: { cliente?: string; situacao?: string; reprotocolar?: string; extincao?: string; passivo?: boolean; habilitacao?: string; obs?: string } = {}) => {
+    const nome = op.cliente ?? `${NOMES[(n - 1) % NOMES.length]} ${n <= 14 ? 'Exemplo' : 'Modelo'}`;
     const dia = `2026-${String(8 + (n % 5)).padStart(2, '0')}-${String(1 + ((n * 7) % 27)).padStart(2, '0')}`;
     return [
       n, cnj(700_000 + n), nome, uf, CLASSES[n % CLASSES.length], orgao, dia,
@@ -123,7 +123,8 @@ export function leitorDeProcessosDemo(): LeitorDeProcessos {
       linhas: [
         cabecalho,
         ...sequencia(18, 25, 'GO', 'Vara de Família (fictícia)'),
-        linha(26, 'GO', 'Vara de Família (fictícia)', { situacao: 'Arquivado' }),
+        // Segundo processo da Olívia, escrito sem acento de propósito.
+        linha(26, 'GO', 'Vara de Família (fictícia)', { cliente: 'Olivia Modelo', situacao: 'Arquivado' }),
         linha(27, 'GO', 'Vara de Família (fictícia)', { situacao: 'Extinto sem mérito', reprotocolar: 'Conferir (desistência)', extincao: 'Desistência (fictícia)' }),
       ],
     },

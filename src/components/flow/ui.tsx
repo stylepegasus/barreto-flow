@@ -128,13 +128,26 @@ export const Cartao: React.FC<{ children: React.ReactNode; className?: string }>
   <section className={`vidro p-5 sm:p-6 ${className}`}>{children}</section>
 );
 
-export const Titulo: React.FC<{ children: React.ReactNode; dica?: string; acao?: React.ReactNode }> = ({ children, dica, acao }) => (
+/** Título da tela: `sub` é uma linha curta sempre visível; regra longa vai em `dica`. */
+export const Titulo: React.FC<{ children: React.ReactNode; sub?: string; dica?: string; acao?: React.ReactNode }> = ({ children, sub, dica, acao }) => (
   <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-    <div className="flex items-center gap-2.5">
-      <h1 className="titulo-ouro pb-1 text-2xl font-bold sm:text-3xl">{children}</h1>
-      {dica && <Dica texto={dica} sobre={typeof children === 'string' ? children : undefined} />}
+    <div className="min-w-0">
+      <div className="flex items-center gap-2.5">
+        <h1 className="titulo-ouro pb-1 text-2xl font-bold sm:text-3xl">{children}</h1>
+        {dica && <Dica texto={dica} sobre={typeof children === 'string' ? children : undefined} />}
+      </div>
+      {sub && <p className="text-sm text-ink/70">{sub}</p>}
     </div>
     {acao}
+  </div>
+);
+
+export const Subtitulo: React.FC<{ children: React.ReactNode; nota?: string; dica?: string }> = ({ children, nota, dica }) => (
+  <div>
+    <h2 className="flex items-center gap-2 text-lg font-bold">
+      {children} {dica && <Dica texto={dica} sobre={typeof children === 'string' ? children : undefined} />}
+    </h2>
+    {nota && <p className="mt-0.5 text-sm text-ink/65">{nota}</p>}
   </div>
 );
 

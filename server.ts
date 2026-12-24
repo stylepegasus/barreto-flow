@@ -1691,7 +1691,7 @@ async function startServer() {
       ok: Boolean(cached || appsCfg.ok || gcpCfg.enabled),
       service: process.env.K_SERVICE || 'barreto-flow-local',
       revision: process.env.K_REVISION || 'local-dev',
-      region: process.env.CLOUD_RUN_REGION || 'europe-west1',
+      region: process.env.CLOUD_RUN_REGION || 'southamerica-east1',
       readOnlyMode: isServerReadOnlyMode(),
       syncEngine: activeSyncEngine,
       cacheStatus,

@@ -1,12 +1,13 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Copy, RefreshCw, Search } from 'lucide-react';
+import { NOME_TAREFA, ateProtocolo, diasDeAtraso, etapa, type Caso } from '../../flow/dominio';
 import {
-  NOME_SITUACAO, filtrarProcessos, noRecorte, paraReprotocolar,
+  NOME_SITUACAO, contarClientes, filtrarProcessos, noRecorte, outrosDoCliente, paraReprotocolar,
   type FiltroProcessos, type Processo, type Recorte, type RespostaProcessos, type SituacaoProcesso,
 } from '../../flow/processos';
 import { ErroApi, api, lerProcessos } from '../../services/painelApi';
 import { Dica } from '../Dica';
-import { Alerta, Botao, Cartao, Etiqueta, Janela, Marcar, PainelCtx, Titulo, Vazio, dataBR, plural } from './ui';
+import { Alerta, Botao, Cartao, Etiqueta, Janela, Marcar, PainelCtx, Titulo, Vazio, dataBR, plural, usarPainel } from './ui';
 
 const RECORTES: { id: Recorte; nome: string }[] = [
   { id: 'todos', nome: 'Todos' },
@@ -18,7 +19,7 @@ const SEM_FILTRO: FiltroProcessos = { recorte: 'todos', busca: '', grupo: '', cl
 const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /** Gerenciador de processos: espelho da planilha do escritório, só leitura. */
-export function Processos({ aoPerderAcesso }: { aoPerderAcesso: (mensagem: string) => void }) {
+export function Processos({ irPara, aoPerderAcesso }: { irPara: (tela: string) => void; aoPerderAcesso: (mensagem: string) => void }) {
   const painel = useContext(PainelCtx);
   const [dados, setDados] = useState<RespostaProcessos | null>(null);
   const [erro, setErro] = useState('');
@@ -53,13 +54,14 @@ export function Processos({ aoPerderAcesso }: { aoPerderAcesso: (mensagem: strin
   const grupos = useMemo(() => [...new Set(todos.map((p) => p.grupo))], [todos]);
   const classes = useMemo(() => [...new Set(todos.map((p) => p.classe).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [todos]);
   const comAlerta = todos.filter((p) => p.alertas.length).length;
-  const casoDe = (p: Processo) => (p.numero ? painel?.p.casos.find((c) => c.numeroProcesso === p.numero) : undefined);
+  const casos = useMemo(() => new Map((painel?.p.casos ?? []).filter((c) => c.numeroProcesso).map((c) => [c.numeroProcesso!, c])), [painel]);
   const podeImportar = painel?.p.permissoes.includes('configurar') ?? false;
 
   return (
     <>
       <Titulo
-        dica={dados ? `Vem da planilha Alimentos - Painel, alterada em ${dataBR(dados.arquivoEm)}. Para corrigir, edite lá.` : undefined}
+        sub={dados ? `${plural(todos.length, 'processo', 'processos')} de ${plural(contarClientes(todos), 'cliente', 'clientes')}${dados.arquivoEm ? `. Planilha alterada em ${dataBR(dados.arquivoEm)}` : ''}.` : undefined}
+        dica="Vem da planilha Alimentos - Painel, só leitura. Para corrigir um dado, edite lá. O mesmo nome com maiúsculas ou acento diferentes conta como um cliente só."
         acao={
           <div className="flex gap-2">
             {podeImportar && dados && <Botao onClick={() => setImportando(true)}>Levar ao painel</Botao>}
@@ -70,6 +72,7 @@ export function Processos({ aoPerderAcesso }: { aoPerderAcesso: (mensagem: strin
         Processos
       </Titulo>
 
+      {painel && <Pendencias irPara={irPara} />}
       {!dados && !erro && <p role="status" className="text-sm text-ink/65">Lendo os processos...</p>}
       {erro && <Alerta tom="perigo">{erro} Nenhum processo é exibido sem leitura.</Alerta>}
       {dados && (
@@ -142,7 +145,7 @@ export function Processos({ aoPerderAcesso }: { aoPerderAcesso: (mensagem: strin
                         <span className="block">{p.classe}</span>
                         <span className="block text-xs text-ink/55">{p.orgao}</span>
                       </span>
-                      <span className="flex flex-wrap gap-1.5 md:w-44 md:justify-end"><Marcas p={p} /></span>
+                      <span className="flex flex-wrap gap-1.5 md:w-52 md:justify-end"><Marcas p={p} />{painel && <NoPainel caso={casos.get(p.numero)} />}</span>
                     </button>
                   </li>
                 ))}
@@ -160,13 +163,51 @@ export function Processos({ aoPerderAcesso }: { aoPerderAcesso: (mensagem: strin
       {aberto && (
         <Ficha
           p={aberto}
+          caso={casos.get(aberto.numero)}
+          outros={outrosDoCliente(todos, aberto)}
+          onOutro={setAberto}
           onFechar={() => setAberto(null)}
-          onCaso={casoDe(aberto) ? () => { const c = casoDe(aberto)!; setAberto(null); painel!.abrirCaso(c.id); } : undefined}
+          onCaso={(id) => { setAberto(null); painel?.abrirCaso(id); }}
         />
       )}
       {importando && <Importar onFechar={() => setImportando(false)} />}
     </>
   );
+}
+
+/** O que espera ação hoje, com atalho. Some quando não há nada. */
+function Pendencias({ irPara }: { irPara: (tela: string) => void }) {
+  const { p, pode } = usarPainel();
+  const atrasados = (l: { prazoEm?: string | null; pausado?: boolean }[]) => l.filter((x) => diasDeAtraso(x, p.hoje, p.config.feriados) > 0).length;
+  const meus = [...p.casos.filter((c) => ateProtocolo(c.etapa)), ...p.tarefas].filter((x) => x.responsavelId === p.usuario.id);
+  const andando = p.casos.filter((c) => ateProtocolo(c.etapa) || c.etapa === 'emenda');
+  const fora = p.verificacao?.divergencias.length ?? 0;
+  const itens = [
+    { tela: 'tarefas', n: meus.length, texto: 'com você', atraso: atrasados(meus) },
+    ...(pode('verTudo') ? [{ tela: 'geral', n: andando.length, texto: 'em andamento na equipe', atraso: atrasados(andando) }] : []),
+    ...(pode('verPublicacoes') ? [{ tela: 'publicacoes', n: p.publicacoes.length, texto: p.publicacoes.length === 1 ? 'publicação para conferir' : 'publicações para conferir', atraso: 0 }] : []),
+    ...(fora ? [{ tela: 'pastas', n: fora, texto: fora === 1 ? 'pasta fora do lugar' : 'pastas fora do lugar', atraso: 0 }] : []),
+  ].filter((i) => i.n > 0);
+  if (!itens.length) return null;
+  return (
+    <nav aria-label="Pendências" className="mb-5 flex flex-col divide-y divide-ink/10 rounded-xl border border-ink/15 bg-card sm:flex-row sm:divide-x sm:divide-y-0">
+      {itens.map((i) => (
+        <button key={i.tela} type="button" onClick={() => irPara(i.tela)} className="flex min-h-12 flex-1 items-baseline gap-2 px-4 py-2.5 text-left text-sm first:rounded-t-xl last:rounded-b-xl hover:bg-sunken sm:first:rounded-l-xl sm:first:rounded-tr-none sm:last:rounded-r-xl sm:last:rounded-bl-none">
+          <strong className="text-lg font-semibold tabular-nums">{i.n}</strong>
+          <span className="text-ink/75">{i.texto}{i.atraso > 0 && <span className="text-red-700">, {i.atraso} em atraso</span>}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** Com quem o processo está agora, quando há trabalho aberto nele. */
+function NoPainel({ caso }: { caso?: Caso }) {
+  const { p, nome } = usarPainel();
+  if (!caso) return null;
+  const t = p.tarefas.find((x) => x.casoId === caso.id);
+  if (t) return <Etiqueta tom="ouro">{NOME_TAREFA[t.tipo]}: {nome(t.responsavelId)}</Etiqueta>;
+  return caso.responsavelId ? <Etiqueta tom="ouro">{etapa(caso.etapa).nome}: {nome(caso.responsavelId)}</Etiqueta> : null;
 }
 
 /** As mesmas marcas de cor da planilha: vermelho pede ação, laranja pede atenção. */
@@ -182,8 +223,17 @@ function Marcas({ p }: { p: Processo }) {
   );
 }
 
-function Ficha({ p, onFechar, onCaso }: { p: Processo; onFechar: () => void; onCaso?: () => void }) {
+function Ficha({ p, caso, outros, onOutro, onFechar, onCaso }: {
+  p: Processo;
+  caso?: Caso;
+  outros: Processo[];
+  onOutro: (p: Processo) => void;
+  onFechar: () => void;
+  onCaso: (id: string) => void;
+}) {
+  const painel = useContext(PainelCtx);
   const [copiado, setCopiado] = useState(false);
+  useEffect(() => setCopiado(false), [p]);
   const linhas: [string, string][] = [
     ['Situação', p.situacaoTexto],
     ['Última movimentação', p.ultimaMovimentacao],
@@ -224,7 +274,27 @@ function Ficha({ p, onFechar, onCaso }: { p: Processo; onFechar: () => void; onC
           </div>
         ))}
       </dl>
-      {onCaso && <Botao variante="ouro" className="mt-5" onClick={onCaso}>Abrir caso no painel</Botao>}
+      {outros.length > 0 && (
+        <section className="mt-5">
+          <h3 className="text-base font-bold">Outros processos do mesmo cliente</h3>
+          <ul className="mt-1 divide-y divide-ink/10">
+            {outros.map((o) => (
+              <li key={o.id}>
+                <button type="button" onClick={() => onOutro(o)} className="flex min-h-11 w-full flex-wrap items-center gap-x-4 py-2 text-left text-sm hover:text-gold-ink">
+                  <span className="tabular-nums">{o.numero || 'Sem número'}</span>
+                  <span className="text-ink/65">{o.classe}</span>
+                  <span className="text-ink/65">{o.situacaoTexto}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {painel && (caso ? (
+        <Botao variante="ouro" className="mt-5" onClick={() => onCaso(caso.id)}>Abrir caso no painel</Botao>
+      ) : (
+        <p className="mt-5 text-sm text-ink/65">Fora do painel de tarefas. O Gilmar inclui em “Levar ao painel”.</p>
+      ))}
     </Janela>
   );
 }

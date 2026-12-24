@@ -2,8 +2,7 @@ import React, { useState } from 'react';
 import { FolderOpen } from 'lucide-react';
 import { ETAPAS, formatarProcesso, type EtapaId } from '../../flow/dominio';
 import { api } from '../../services/painelApi';
-import { Dica } from '../Dica';
-import { Alerta, Botao, Cartao, Etiqueta, LinkBotao, Marcar, Titulo, horaBR, linkPasta, plural, usarPainel } from './ui';
+import { Alerta, Botao, Cartao, Etiqueta, LinkBotao, Marcar, Subtitulo, Titulo, horaBR, linkPasta, plural, usarPainel } from './ui';
 
 export function Pastas() {
   const { p, pode, agir, abrirCaso } = usarPainel();
@@ -13,7 +12,8 @@ export function Pastas() {
   return (
     <>
       <Titulo
-        dica="Espelho do Drive. O painel cria, renomeia e move; nunca apaga."
+        sub="Espelho do Drive: a pasta acompanha a etapa do caso."
+        dica="O painel cria, renomeia e move; nunca apaga. Pasta movida à mão gera alerta e só volta quando o Gilmar manda."
         acao={
           <div className="flex flex-wrap gap-2">
             {p.drive.raizId && <LinkBotao href={linkPasta(p.drive.raizId)}><FolderOpen className="h-4 w-4" /> Abrir no Drive</LinkBotao>}
@@ -111,7 +111,7 @@ function Migracao() {
 
   return (
     <Cartao className="mt-6">
-      <h2 className="flex items-center gap-2 text-lg font-bold">Preparar e importar <Dica texto="Teste primeiro em uma cópia da pasta. Os dois passos mostram o resultado antes de gravar." /></h2>
+      <Subtitulo nota="Os dois passos mostram o resultado antes de gravar." dica="Teste primeiro em uma cópia da pasta principal, nunca na original.">Preparar e importar</Subtitulo>
       <div className="mt-4 flex flex-wrap gap-2">
         <Botao onClick={async () => { const r = await buscar<{ plano: NonNullable<typeof plano> }>('/drive/estrutura'); if (r) setPlano(r.plano); }}>1. Ver ajustes nas pastas</Botao>
         <Botao onClick={simular}>2. Simular importação dos casos</Botao>

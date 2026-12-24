@@ -109,6 +109,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     <div className="space-y-6">
       {/* Header */}
       <Titulo
+        sub="Clique em um dia para ver quem cobrar."
         acao={
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <button

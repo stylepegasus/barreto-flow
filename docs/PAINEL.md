@@ -13,13 +13,13 @@ Abra `http://localhost:8080/?demo=gilmar`. Troque o nome por `paulo`, `luis`, `c
 
 ## 2. Instalar
 
-1. Junte este código na `main`. O Cloud Build publica sozinho. Até o passo 2, o app fica com Processos e Honorários.
-2. No Cloud Shell do projeto, clone o repositório e rode `bash scripts/configurar-gcp.sh`. Ele mostra o plano antes de agir.
+1. Publique a `main` em São Paulo, como em [SAO-PAULO.md](SAO-PAULO.md). Até o passo 2, o app fica com Processos e Honorários.
+2. Com a validação da equipe, no Cloud Shell: `PAINEL=true bash scripts/configurar-gcp.sh`. Ele mostra o plano antes de agir. Sem `PAINEL=true`, prepara o banco e as chaves e deixa o painel como está.
 3. Entre com a conta do Gilmar e confira a tela **Equipe e regras**.
 
 Com o painel ligado, só entra quem está no cadastro da equipe. `AUTHORIZED_EMAILS` vale apenas para o serviço com o painel desligado.
 
-O script cria um serviço em São Paulo e não altera o da Europa. O corte e a volta estão em [SAO-PAULO.md](SAO-PAULO.md).
+O script só altera o serviço de `southamerica-east1`. Publicar e voltar atrás: [SAO-PAULO.md](SAO-PAULO.md).
 
 ### Ligar cada integração
 
@@ -52,7 +52,7 @@ Em **Pastas no Drive → Preparar e importar**: veja os ajustes, faça os ajuste
 
 ## 3. Publicar e voltar atrás
 
-- Publicar: junte na `main`. Quem está com o app aberto recebe o aviso de versão nova.
+- Publicar: `gcloud run deploy barreto-flow-git --source=. --region=southamerica-east1`, a partir da `main`. Juntar na `main` não publica sozinho. Quem está com o app aberto recebe o aviso de versão nova.
 - Voltar: Cloud Run → `barreto-flow-git` → Revisões → escolha a anterior → Gerenciar tráfego → 100%.
 
 ## 4. Recuperar dados

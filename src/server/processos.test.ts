@@ -6,7 +6,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import test from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import type { Processo, RespostaProcessos } from '../flow/processos.ts';
-import { destinoNoPainel, filtrarProcessos, mapearProcessos } from '../flow/processos.ts';
+import { contarClientes, destinoNoPainel, filtrarProcessos, mapearProcessos, outrosDoCliente } from '../flow/processos.ts';
 import { criarVerificadorDeAcesso } from './acesso.ts';
 import { ArmazemMemoria } from './armazem.ts';
 import { leitorDeProcessosDemo } from './demo.ts';
@@ -300,6 +300,14 @@ test('servidor real: processos e honorários fechados para a equipe, em cada end
   }
   assert.equal((await pedir(null, '/api/processos')).status, 401);
   assert.equal((await pedir(null, '/api/workspace/sync')).status, 401);
+});
+
+test('clientes: caixa e acento diferentes são a mesma pessoa; sem nome não conta', () => {
+  const p = (id: string, cliente: string) => ({ id, cliente }) as Processo;
+  const lista = [p('1', 'Ana Júlia Modelo'), p('2', 'ANA JULIA MODELO'), p('3', 'Bia Modelo'), p('4', 'Sem nome'), p('5', 'Sem nome')];
+  assert.equal(contarClientes(lista), 2);
+  assert.deepEqual(outrosDoCliente(lista, lista[0]).map((x) => x.id), ['2']);
+  assert.deepEqual(outrosDoCliente(lista, lista[3]), []);
 });
 
 test('demonstração: dados fictícios só pelo leitor de demonstração', async () => {

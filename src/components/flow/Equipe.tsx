@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
-import { NOME_PERFIL, etapa, type Configuracao, type EtapaTrabalho } from '../../flow/dominio';
+import { ETAPAS, NOME_PERFIL, etapa, type Configuracao, type EtapaTrabalho } from '../../flow/dominio';
 import type { Pessoa } from '../../flow/contrato';
-import { Dica } from '../Dica';
-import { Alerta, Botao, Campo, Cartao, Etiqueta, Janela, Marcar, Titulo, dataBR, usarPainel } from './ui';
+import { Alerta, Botao, Campo, Cartao, Etiqueta, Janela, Marcar, Subtitulo, Titulo, dataBR, usarPainel } from './ui';
 
 const ORDEM: EtapaTrabalho[] = ['contrato', 'minuta', 'execucao', 'correcao', 'protocolo', 'emenda'];
 
@@ -27,11 +26,11 @@ export function Equipe() {
 
   return (
     <>
-      <Titulo>Equipe e regras</Titulo>
+      <Titulo sub="Quem entra, quem responde por cada etapa e em quantos dias.">Equipe e regras</Titulo>
 
       <Cartao>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold">Acessos</h2>
+          <Subtitulo nota="O bloqueio vale na hora." dica="A permissão é conferida no servidor a cada clique. Esconder um botão não é o bloqueio.">Acessos</Subtitulo>
           <Botao onClick={() => setEditar('nova')}>Nova pessoa</Botao>
         </div>
         {semEmail.length > 0 && <div className="mt-3"><Alerta>Sem e-mail, a pessoa não consegue entrar: {semEmail.map((u) => u.nome).join(', ')}.</Alerta></div>}
@@ -56,7 +55,7 @@ export function Equipe() {
       </Cartao>
 
       <Cartao className="mt-5">
-        <h2 className="flex items-center gap-2 text-lg font-bold">Etapas <Dica texto="Prazos em dias úteis." /></h2>
+        <Subtitulo nota="Prazos em dias úteis. A mudança vale da próxima etapa de cada caso em diante.">Etapas</Subtitulo>
         <div className="mt-4 space-y-5">
           {ORDEM.map((e) => (
             <div key={e} className="grid items-center gap-3 sm:grid-cols-[9rem_1fr_1fr_6rem]">
@@ -68,12 +67,28 @@ export function Equipe() {
           ))}
         </div>
         <div className="mt-6 grid gap-4 border-t border-ink/10 pt-5 sm:grid-cols-2">
+          <Campo rotulo="Prazo de cada etapa em caso urgente">{numero('Prazo de cada etapa em caso urgente', c.prazoUrgente, (v) => setC({ ...c, prazoUrgente: v }))}</Campo>
+          <span className="hidden sm:block" />
           <Campo rotulo="Aguardar documentos por até (dias úteis)">{numero('Limite de documentos', c.limiteDocumentos, (v) => setC({ ...c, limiteDocumentos: v }))}</Campo>
           <Campo rotulo="Em caso urgente, até">{numero('Limite de documentos em caso urgente', c.limiteDocumentosUrgente, (v) => setC({ ...c, limiteDocumentosUrgente: v }))}</Campo>
+          <Campo rotulo="Cobra documentos do cliente">{seletor('Cobra documentos do cliente', c.cobraDocumentos, (v) => setC({ ...c, cobraDocumentos: v }))}</Campo>
+          <Campo rotulo="Avalia caso parado e cobrança">{seletor('Avalia caso parado e cobrança', c.avisaCasoParado, (v) => setC({ ...c, avisaCasoParado: v }))}</Campo>
+          <Campo rotulo="Recebe decisão sobre alimentos">{seletor('Recebe decisão sobre alimentos', c.recebeDecisao, (v) => setC({ ...c, recebeDecisao: v }))}</Campo>
+          <Campo rotulo="Recebe audiência">{seletor('Recebe audiência', c.recebeAudiencia, (v) => setC({ ...c, recebeAudiencia: v }))}</Campo>
           <div className="sm:col-span-2">
             <Campo rotulo="Feriados locais e pontos facultativos" ajuda="Um por linha, como 30/11/2027. Os nacionais já são calculados. A suspensão de prazos dos tribunais não entra aqui.">
               <textarea className="campo tabular-nums" rows={5} value={feriados} onChange={(e) => setFeriados(e.target.value)} />
             </Campo>
+          </div>
+        </div>
+        <div className="mt-6 border-t border-ink/10 pt-5">
+          <Subtitulo nota="Ao salvar, a pasta muda de nome também no Drive." dica="O painel só renomeia a pasta da etapa. Os arquivos ficam onde estão e nada é apagado.">Nomes das pastas</Subtitulo>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            {ETAPAS.map((e) => (
+              <Campo key={e.id} rotulo={e.nome}>
+                <input className="campo" maxLength={80} value={c.pastas[e.id]} onChange={(x) => setC({ ...c, pastas: { ...c.pastas, [e.id]: x.target.value } })} />
+              </Campo>
+            ))}
           </div>
         </div>
         {ruim && <div className="mt-3"><Alerta tom="perigo">Data inválida: {ruim}</Alerta></div>}
@@ -81,10 +96,7 @@ export function Equipe() {
       </Cartao>
 
       <Cartao className="mt-5">
-        <h2 className="text-lg font-bold">Sugestão de tipo pelo Claude</h2>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink/80">
-          Ligada, o teor de cada publicação vai para a Anthropic e pode levar nome de criança e segredo de justiça. Desligada, nada sai do escritório.
-        </p>
+        <Subtitulo nota="Ligada, o teor das publicações sai do escritório e vai para a Anthropic." dica="O teor pode levar nome de criança e segredo de justiça. Por isso só o Gilmar autoriza, e a autorização fica no histórico.">Sugestão de tipo pelo Claude</Subtitulo>
         <p className="mt-3 text-sm">
           {!p.claude.configurado ? 'A chave ainda não foi instalada no servidor.' : p.config.claudeAutorizadoEm ? `Autorizada por ${nome(p.config.claudeAutorizadoPor)} em ${dataBR(p.config.claudeAutorizadoEm)}.` : 'Não autorizada.'}
         </p>
