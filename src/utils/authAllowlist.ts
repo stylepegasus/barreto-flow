@@ -1,17 +1,11 @@
 /**
- * Server-side authorization allowlist (NEVER import from browser/frontend code).
- * Primary source: `process.env.AUTHORIZED_EMAILS` (comma, semicolon, or newline separated).
- * Fallback applies strictly on the backend when the environment variable is unset.
+ * Lista de e-mails autorizados. Só no servidor: nunca importe na tela.
+ * Vem de `AUTHORIZED_EMAILS` (vírgula, ponto e vírgula ou quebra de linha).
+ * Sem a variável, ninguém entra: não há conta padrão no código.
  */
 import { UNAUTHORIZED_USER_MESSAGE } from './authMessages.ts';
 
 export { UNAUTHORIZED_USER_MESSAGE };
-
-const DEFAULT_SERVER_AUTHORIZED_EMAILS = [
-  'stylepegasus.snkrs@gmail.com',
-  'barretoadvocacia01@gmail.com',
-  'agendabarretoadvocacia@gmail.com',
-] as const;
 
 export function normalizeEmail(email: string | null | undefined): string {
   return typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -30,11 +24,7 @@ export function getAuthorizedEmails(rawEnv?: string): string[] {
     .map((entry) => normalizeEmail(entry))
     .filter((entry) => entry.length > 3 && entry.includes('@'));
 
-  if (parsed.length > 0) {
-    return Array.from(new Set(parsed));
-  }
-
-  return [...DEFAULT_SERVER_AUTHORIZED_EMAILS];
+  return Array.from(new Set(parsed));
 }
 
 export function isAuthorizedEmail(

@@ -236,13 +236,14 @@ test('painel desligado: a lista de e-mails manda, e TEAM_EMAILS só restringe', 
     const c = `${b64({ alg: 'RS256', kid: 'k' })}.${b64({ iss: 'https://securetoken.google.com/t', aud: 't', sub: 'x', iat: s, exp: s + 600, email, email_verified: true })}`;
     return `Bearer ${c}.${crypto.sign('RSA-SHA256', Buffer.from(c), privateKey).toString('base64url')}`;
   };
-  const ver = criarVerificadorDeAcesso({
+  const comum = {
     projectId: 't',
     fluxo: null,
     certsProvider: async () => ({ k: publicKey.export({ type: 'spki', format: 'pem' }) as string }),
     allowedEmailsEnv: 'g@x.com,c@x.com,solto@x.com',
     equipe: { gilmar: 'g@x.com', carlos: 'c@x.com', luis: 'fora@x.com' },
-  });
+  };
+  const ver = criarVerificadorDeAcesso(comum);
   const perfil = async (e: string) => {
     const a = await ver(token(e));
     return a.ok ? a.usuario.perfil : a.status;
@@ -252,6 +253,15 @@ test('painel desligado: a lista de e-mails manda, e TEAM_EMAILS só restringe', 
   assert.equal(await perfil('solto@x.com'), 'consulta');
   // Estar em TEAM_EMAILS não abre a porta para quem não foi autorizado.
   assert.equal(await perfil('fora@x.com'), 403);
+
+  // Com os três vinculados, conta autorizada sem pessoa também é recusada.
+  const estrito = criarVerificadorDeAcesso({ ...comum, equipe: { ...comum.equipe, paulo: 'p@x.com' } });
+  const status = async (e: string) => {
+    const a = await estrito(token(e));
+    return a.ok ? a.usuario.id : a.status;
+  };
+  assert.equal(await status('G@X.com'), 'gilmar');
+  assert.equal(await status('solto@x.com'), 403);
 });
 
 test('servidor real: processos e honorários fechados para a equipe, em cada endereço', { timeout: 60_000 }, async (t) => {

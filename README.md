@@ -10,6 +10,7 @@ Sistema interno de tarefas do escritório (do contrato ao protocolo, publicaçõ
 - **Endereço antigo:** só redireciona (`302`) para São Paulo, por tempo limitado.
 - **Atenção (`barreto-flow.ai.studio`):** a URL `barreto-flow.ai.studio` aponta para o applet legado do Google AI Studio (`barreto-flow` em `us-east1`), separado do pipeline de produção GitHub/Cloud Run. Para uso diário no escritório, utilize sempre a URL oficial do `barreto-flow-git` acima.
 - **Painel de tarefas (instalar, usar, recuperar):** [`docs/PAINEL.md`](./docs/PAINEL.md).
+- **Quem entra e o que cada um pode:** [`docs/ACESSOS.md`](./docs/ACESSOS.md).
 - **Publicar, conferir e voltar atrás:** [`docs/SAO-PAULO.md`](./docs/SAO-PAULO.md).
 - **Documentação Operacional e Histórico:** consulte [`docs/OPERATIONS.md`](./docs/OPERATIONS.md).
 

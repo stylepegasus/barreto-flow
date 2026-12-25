@@ -1,7 +1,7 @@
 /** Monta o painel a partir das variáveis de ambiente. Cada integração nasce desligada. */
 import type { ItemConferencia } from '../utils/controleCobrancas.ts';
 import { OAuth2Client } from 'google-auth-library';
-import { EQUIPE_INICIAL } from '../flow/dominio.ts';
+import { lerTeamEmails } from './acesso.ts';
 import { ambienteDeTeste } from './ambiente.ts';
 import { ArmazemFirestore, ArmazemMemoria, type Armazem } from './armazem.ts';
 import { ApiDriveFalsa, ApiDriveGoogle, GerenteDePastas, criarObtentorDeToken } from './drive.ts';
@@ -20,17 +20,6 @@ export interface Painel {
   teste: boolean;
   /** Primeira carga da equipe. Se o banco falhar, a próxima chamada tenta de novo. */
   preparar: () => Promise<void>;
-}
-
-/** Lê "gilmar=a@x.com;luis=b@x.com". */
-export function lerTeamEmails(bruto: string | undefined): Record<string, string> {
-  const ids = new Set(EQUIPE_INICIAL.map((u) => u.id));
-  const saida: Record<string, string> = {};
-  for (const par of String(bruto ?? '').split(/[;\n,]+/)) {
-    const [id, email] = par.split('=').map((x) => x?.trim().toLowerCase());
-    if (id && email && ids.has(id) && email.includes('@')) saida[id] = email;
-  }
-  return saida;
 }
 
 export const demoPermitida = (env: Env) =>

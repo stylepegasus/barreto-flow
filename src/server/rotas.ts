@@ -7,12 +7,13 @@ import crypto from 'node:crypto';
 import express from 'express';
 import {
   dataValida,
+  assina,
   diaUtil,
   diasDeAtraso,
   diasUteisEntre,
   etapa,
   formatarProcesso,
-  permissoesDe,
+  permissoesDaPessoa,
   pode,
   podeVerCaso,
   type Aviso,
@@ -144,8 +145,8 @@ export function criarRotas(op: OpcoesRotas): express.Router {
         });
       const ocupado = casos.some((c) => c.responsavelId === u.id && !c.pausado) || tarefas.some((t) => t.responsavelId === u.id);
       const dados: RespostaPainel = {
-        usuario: u,
-        permissoes: (op.permissoes ?? ((x) => permissoesDe(x.perfil)))(u),
+        usuario: { ...u, assinaProtocolo: assina(u) },
+        permissoes: (op.permissoes ?? permissoesDaPessoa)(u),
         hoje,
         diaUtil: diaUtil(hoje, cfg.feriados),
         versaoApp: op.versaoApp,
@@ -155,7 +156,7 @@ export function criarRotas(op: OpcoesRotas): express.Router {
           nome: x.nome,
           funcao: x.funcao,
           perfil: x.perfil,
-          assinaProtocolo: x.assinaProtocolo,
+          assinaProtocolo: assina(x),
           ativo: x.ativo,
           ...(pode(u, 'configurar') ? { email: x.email } : {}),
         })),

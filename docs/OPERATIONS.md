@@ -35,7 +35,7 @@ Todos os domínios de Cloud Run e AI Studio foram adicionados em **Firebase Cons
 - `barreto-flow.ai.studio` e os dois endereços antigos, enquanto durar o redirecionamento
 
 ### Contas Autorizadas (Allowlist Exclusiva no Servidor)
-O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspace/*`, `/api/zapsign/signed`, `/api/assistant/chat`) é validado exclusivamente no backend (`src/utils/serverAuth.ts` + `src/utils/authAllowlist.ts` via `process.env.AUTHORIZED_EMAILS`), exigindo verificação criptográfica de ID Token Firebase RS256 e `claims.email_verified === true`. Nenhum e-mail da allowlist nem URL de Apps Script é embutido no bundle público do navegador.
+O acesso à interface e às APIs protegidas (`/api/auth/session`, `/api/workspace/*`, `/api/zapsign/signed`, `/api/assistant/chat`) é validado exclusivamente no backend (`src/utils/serverAuth.ts` + `src/utils/authAllowlist.ts` via `process.env.AUTHORIZED_EMAILS`), exigindo verificação criptográfica de ID Token Firebase RS256 e `claims.email_verified === true`. Nenhum e-mail da allowlist nem URL de Apps Script é embutido no bundle público do navegador. Sem a variável, ninguém entra. Pessoas, papéis e matriz de rotas: [ACESSOS.md](ACESSOS.md).
 
 ### Identidade Visual no Popup OAuth do Google
 - Os metadados da aplicação (`index.html` e `metadata.json`) exibem exclusivamente **"Barreto Flow — Barreto Advocacia Especializada"**.
@@ -106,6 +106,12 @@ Os registros anteriores a 2026-12-24 citam a região antiga. Vale a seção 1.
 - **Login** pede só a identidade; Sheets, Drive e Agenda são pedidos apenas na conexão manual.
 - **Identidade visual** do Brand Kit, com tema escuro (padrão) e claro.
 
+### 2026-12-25 — Acesso por pessoa
+- **Mapa:** e-mail, pessoa, papel e rotas em [ACESSOS.md](ACESSOS.md). Os e-mails ficam em `TEAM_EMAILS` e no cadastro, nunca no repositório.
+- **Brechas fechadas:** saíram as contas padrão do código; conta autorizada sem pessoa é recusada quando Gilmar, Paulo e Luis estão vinculados; honorários e registro de protocolo têm limite por pessoa, que a tela não ultrapassa; a cobrança só vai para quem vê honorários; nome repetido em "Nova pessoa" não toma o acesso de quem já existe.
+- **Produção:** `scripts/configurar-acessos.sh` confere as listas e grava só `TEAM_EMAILS`, com confirmação.
+- **Nota de auditoria:** rever o e-mail do Luis. Nada muda sozinho.
+
 ### 2026-12-24 — Produção em São Paulo e tarefas separadas por integrante
 - **Ambiente de teste do painel:** serviço, banco e conta próprios, só com dados fictícios. Criar, testar e apagar: [TESTE-PAINEL.md](TESTE-PAINEL.md).
 - **Regras do Firestore:** `scripts/configurar-gcp.sh` passa a gravar a negação total no banco que cria (`scripts/regras-firestore.sh`). Cada banco tem as suas regras.
@@ -121,7 +127,7 @@ Os registros anteriores a 2026-12-24 citam a região antiga. Vale a seção 1.
 ### 2026-12-24 — 2ª etapa: Processos na entrada, Honorários à parte e telas limpas
 - **Entrada:** o app abre em Processos, lido da planilha "Alimentos - Painel" (`PROCESSOS_SHEET_ID`). Detalhes em [PAINEL.md](PAINEL.md).
 - **Honorários:** um item do menu, com Resumo, Cobranças, Clientes e contratos, Metas e Conexões dentro. Sem a permissão `honorarios` o item não aparece e o servidor responde 403 em cada endereço.
-- **Acesso com o painel desligado:** quem está em `AUTHORIZED_EMAILS` vê processos e honorários. Mantenha nela só Gilmar, Paulo e Luis. `TEAM_EMAILS`, se preenchida, só restringe.
+- **Acesso com o painel desligado:** quem está em `AUTHORIZED_EMAILS` vê processos e honorários. Mantenha nela só Gilmar, Paulo e Luis. `TEAM_EMAILS` só restringe: regra atual em [ACESSOS.md](ACESSOS.md).
 - **Conferência:** uma faixa no Resumo substitui os três avisos antigos: Bambu, Drive e Agenda conferidos ou não, e a lista do que falta fazer. "Conferida" só aparece com leitura completa; o motivo da falha fica sempre visível. Parcela sem evento na agenda aparece sempre, reunida por vencimento, e só vira pendência a 30 dias. Regra em `src/utils/conferencia.ts`.
 - **Abatimento:** o total oficial não muda. "A cobrar" desconta o que o Bambu mostra pago à espera de baixa e o que está fora da cobrança. O item some da lista quando a planilha de origem é corrigida.
 - **Textos:** slogans e explicações saíram. Regra complexa fica no "!" (`src/components/Dica.tsx`). Falha e aviso que muda decisão nunca vão para o "!".

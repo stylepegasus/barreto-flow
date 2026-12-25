@@ -14,11 +14,13 @@ import crypto from 'node:crypto';
 import {
   CONFIG_PADRAO,
   EQUIPE_INICIAL,
+  assina,
   ateProtocolo,
   dataValida,
   diasDeAtraso,
   diasUteisEntre,
   digitoProcessoConfere,
+  emailARevisar,
   etapa as defEtapa,
   etapasParaDevolver,
   formatarProcesso,
@@ -26,6 +28,7 @@ import {
   itensObrigatorios,
   limiteDocumentos,
   pode,
+  podeTerAssinatura,
   prazoDaEtapa,
   proximaEtapa,
   somarDiasUteis,
@@ -240,14 +243,30 @@ export class Fluxo {
     return (await this.db.buscar<Usuario>('usuarios', 'email', email.trim().toLowerCase()))[0] ?? null;
   }
 
-  /** Cria as pessoas que faltam a partir de TEAM_EMAILS. Nunca altera quem já existe. */
+  /**
+   * Primeira carga a partir de TEAM_EMAILS: cria quem falta e completa e-mail
+   * vazio. Quem o gestor já editou não muda, nem volta a ter o e-mail retirado.
+   */
   async semearEquipe(emails: Record<string, string>): Promise<void> {
     for (const base of EQUIPE_INICIAL) {
       await this.db.transacao(async (tx) => {
         const atual = await tx.ler<Usuario>('usuarios', base.id);
-        const email = emails[base.id]?.trim().toLowerCase() ?? '';
-        if (!atual) tx.criar('usuarios', { ...base, email });
-        else if (!atual.email && email) tx.gravar('usuarios', { ...atual, email });
+        if (atual && (atual.email || atual.editadoEm)) return;
+        let email = emails[base.id]?.trim().toLowerCase() ?? '';
+        if (email && (await tx.buscar<Usuario>('usuarios', 'email', email)).some((u) => u.id !== base.id)) {
+          this.log('WARNING', 'E-mail de TEAM_EMAILS já é de outra pessoa do cadastro.', { pessoa: base.id });
+          email = '';
+        }
+        if (atual && !email) return;
+        const novo = { ...(atual ?? base), email };
+        if (atual) tx.gravar('usuarios', novo);
+        else tx.criar('usuarios', novo);
+        if (emailARevisar(novo)) {
+          this.historico(tx, SISTEMA, {
+            acao: 'auditoria',
+            texto: `Auditoria de acesso: ${novo.nome} entra com e-mail pessoal. Avaliar um do escritório. O cadastro não foi alterado.`,
+          });
+        }
       });
     }
   }
@@ -593,7 +612,7 @@ export class Fluxo {
           if (caso.rito === 'prisao') caso.urgente = true;
         }
         if (caso.etapa === 'protocolo') {
-          if (!ctx.ator.assinaProtocolo) {
+          if (!assina(ctx.ator)) {
             throw new ErroFluxo(403, 'O protocolo só pode ser registrado pelo advogado que assina.');
           }
           if (!numero) throw new ErroFluxo(400, 'Informe o número completo do processo: 0000000-00.0000.0.00.0000.');
@@ -747,7 +766,7 @@ export class Fluxo {
         if (ctx.caso.etapa !== 'protocolo') throw new ErroFluxo(409, 'O caso não está no protocolo.');
         if (ctx.caso.pausado) throw new ErroFluxo(409, 'O caso está pausado aguardando documentos.');
         this.exigirItens(ctx, p.itens);
-        const quem = ctx.usuarios.find((u) => u.id === p.assinaId && u.ativo && u.assinaProtocolo);
+        const quem = ctx.usuarios.find((u) => u.id === p.assinaId && u.ativo && assina(u));
         if (!quem) throw new ErroFluxo(400, 'Escolha quem vai assinar.');
         const caso: Caso = {
           ...ctx.caso,
@@ -1643,6 +1662,7 @@ export class Fluxo {
     if (!slug || slug === SISTEMA.id) throw new ErroFluxo(400, 'Nome inválido.');
     return this.db.transacao(async (tx) => {
       const atual = await tx.ler<Usuario>('usuarios', slug);
+      if (p.nova === true && atual) throw new ErroFluxo(409, `Já existe ${atual.nome} na equipe. Use outro nome ou edite o acesso.`);
       const mesmos = email ? await tx.buscar<Usuario>('usuarios', 'email', email) : [];
       if (mesmos.some((u) => u.id !== slug)) throw new ErroFluxo(409, `Este e-mail já é de ${mesmos.find((u) => u.id !== slug)?.nome}.`);
       const novo: Usuario = {
@@ -1653,7 +1673,11 @@ export class Fluxo {
         perfil: perfis.includes(String(p.perfil)) ? (p.perfil as Usuario['perfil']) : atual?.perfil ?? 'equipe',
         assinaProtocolo: typeof p.assinaProtocolo === 'boolean' ? p.assinaProtocolo : atual?.assinaProtocolo ?? false,
         ativo: typeof p.ativo === 'boolean' ? p.ativo : atual?.ativo ?? true,
+        editadoEm: this.agoraISO(),
       };
+      if (novo.assinaProtocolo && !podeTerAssinatura(slug)) {
+        throw new ErroFluxo(409, `${novo.nome} não registra protocolo. Só Gilmar e Paulo assinam.`);
+      }
       if (slug === ator.id && (!novo.ativo || novo.perfil !== 'gestor' || novo.email !== ator.email)) {
         throw new ErroFluxo(409, 'Você não pode tirar o próprio acesso.');
       }
@@ -1686,6 +1710,11 @@ export class Fluxo {
     nova.limiteDocumentos = dias(p.limiteDocumentos, nova.limiteDocumentos);
     nova.limiteDocumentosUrgente = dias(p.limiteDocumentosUrgente, nova.limiteDocumentosUrgente);
     for (const k of ['cobraDocumentos', 'avisaCasoParado', 'recebeDecisao', 'recebeAudiencia'] as const) nova[k] = pessoa(p[k], nova[k]);
+    // Esta pessoa recebe a cobrança de honorários, com o nome de quem está devendo.
+    const cobra = usuarios.find((u) => u.id === nova.avisaCasoParado);
+    if (cobra && !pode(cobra, 'honorarios')) {
+      throw new ErroFluxo(400, `${cobra.nome} não vê honorários e não pode receber a cobrança.`);
+    }
     const trocas: { de: string; para: string }[] = [];
     for (const e of Object.keys(nova.pastas) as EtapaId[]) {
       const nome = texto(obj(p.pastas)[e], 80);

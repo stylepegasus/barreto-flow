@@ -18,7 +18,7 @@ Abra `http://localhost:8080/?demo=gilmar`. Troque o nome por `paulo`, `luis`, `c
 3. Com a validação da equipe, no Cloud Shell: `PAINEL=true bash scripts/configurar-gcp.sh`. Ele mostra o plano antes de agir. Sem `PAINEL=true`, prepara o banco e as chaves e deixa o painel como está.
 4. Entre com a conta do Gilmar e confira a tela **Equipe e regras**.
 
-Com o painel ligado, só entra quem está no cadastro da equipe. `AUTHORIZED_EMAILS` vale apenas para o serviço com o painel desligado.
+Com o painel ligado, só entra quem está no cadastro da equipe. `AUTHORIZED_EMAILS` vale apenas para o serviço com o painel desligado. Quem pode o quê: [ACESSOS.md](ACESSOS.md).
 
 O script só altera o serviço de `southamerica-east1`. Publicar e voltar atrás: [SAO-PAULO.md](SAO-PAULO.md).
 

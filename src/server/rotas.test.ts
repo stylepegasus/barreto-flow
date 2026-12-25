@@ -7,12 +7,12 @@ import test from 'node:test';
 import express from 'express';
 import type { Caso, Publicacao, Tarefa, Usuario } from '../flow/dominio.ts';
 import { indicadoresSemanais } from '../flow/indicadores.ts';
-import { criarVerificadorDeAcesso } from './acesso.ts';
+import { criarVerificadorDeAcesso, lerTeamEmails } from './acesso.ts';
 import { ArmazemMemoria } from './armazem.ts';
 import { popularDemo } from './demo.ts';
 import { ApiDriveFalsa, GerenteDePastas } from './drive.ts';
 import { Fluxo } from './fluxo.ts';
-import { chamadaDoAgendador, criarPainel, demoPermitida, lerTeamEmails } from './painel.ts';
+import { chamadaDoAgendador, criarPainel, demoPermitida } from './painel.ts';
 import { lerRespostaDJEN, validarSugestao } from './publicacoes.ts';
 import { criarRotas } from './rotas.ts';
 import { Rotina } from './rotina.ts';
@@ -140,6 +140,97 @@ test('cada linha da tabela de permissões, pelo endereço', async (t) => {
   assert.equal((await s.chamar('paulo', `/casos/${minuta.id}/substituto`, { versao: minuta.versao })).status, 200);
   assert.equal((await s.chamar('luis', `/casos/${ativo.id}/abrir-execucao`, { versao: ativo.versao })).status, 200);
   assert.equal((await s.chamar('gilmar', `/publicacoes/${pub.id}/distribuir`, { tipos: ['outro'] })).status, 200);
+});
+
+/** Quem pode cada endereço do painel. Rota nova sem linha aqui derruba o teste. */
+const GESTAO = ['gilmar', 'paulo', 'luis'];
+const TODOS = [...GESTAO, 'carlos', 'paulo_filho', 'cleide', 'laura'];
+const MATRIZ: Record<string, { quem: string[]; caso?: string; corpo?: Record<string, unknown> }> = {
+  'GET /painel': { quem: TODOS },
+  'GET /historico': { quem: TODOS },
+  'POST /avisos/lidos': { quem: TODOS },
+  'GET /indicadores': { quem: GESTAO },
+  'GET /encerrados': { quem: GESTAO },
+  'POST /drive/verificar': { quem: GESTAO },
+  'POST /casos': { quem: GESTAO },
+  'POST /casos/:id/abrir-execucao': { quem: GESTAO, caso: 'ativo' },
+  // Só quem está com o caso.
+  'POST /casos/:id/concluir': { quem: ['carlos'], caso: 'minuta' },
+  'POST /casos/:id/devolver': { quem: ['paulo_filho'], caso: 'correcao' },
+  'POST /casos/:id/faltam-documentos': { quem: ['laura'], caso: 'execucao' },
+  'POST /casos/:id/urgencia': { quem: ['luis'], caso: 'contrato', corpo: { urgente: true } },
+  'POST /casos/:id/preparar': { quem: ['gilmar'], caso: 'protocolo' },
+  'POST /casos/:id/editar': { quem: [...GESTAO, 'carlos'], caso: 'minuta' },
+  'POST /tarefas/:id/concluir': { quem: ['cleide'] },
+  'POST /casos/:id/substituto': { quem: ['gilmar', 'paulo'], caso: 'correcao' },
+  // Só o Gilmar.
+  'POST /tarefas/:id/decidir': { quem: ['gilmar'] },
+  'POST /publicacoes': { quem: ['gilmar'] },
+  'POST /publicacoes/buscar': { quem: ['gilmar'] },
+  'POST /publicacoes/:id/vincular': { quem: ['gilmar'] },
+  'POST /publicacoes/:id/distribuir': { quem: ['gilmar'] },
+  'PUT /usuarios/:id': { quem: ['gilmar'] },
+  'PUT /config': { quem: ['gilmar'] },
+  'POST /casos/:id/pasta': { quem: ['gilmar'], caso: 'ativo' },
+  'POST /casos/:id/corrigir-pasta': { quem: ['gilmar'], caso: 'ativo' },
+  'GET /drive/estrutura': { quem: ['gilmar'] },
+  'POST /drive/estrutura': { quem: ['gilmar'] },
+  'GET /migracao': { quem: ['gilmar'] },
+  'POST /migracao': { quem: ['gilmar'] },
+  'GET /processos/importar': { quem: ['gilmar'] },
+  'POST /processos/importar': { quem: ['gilmar'] },
+};
+
+test('matriz: sete pessoas em todos os endereços do painel', async (t) => {
+  const linhas = criarRotas({ fluxo: null as never, rotina: null as never, versaoApp: '' }).stack
+    .filter((l) => l.route)
+    .map((l) => `${Object.keys((l.route as unknown as { methods: object }).methods)[0].toUpperCase()} ${l.route!.path}`);
+  // Desfazer não tem papel: vale só para quem fez a última ação, por alguns segundos.
+  assert.deepEqual(linhas.filter((l) => l !== 'POST /casos/:id/desfazer').sort(), Object.keys(MATRIZ).sort());
+
+  await Promise.all(TODOS.map(async (quem) => {
+    const s = await subir(t);
+    const nova = (id: string, tipo: Tarefa['tipo'], de: string) => ({ ...s.fluxo.novaTarefa({ agora: s.fluxo.agoraISO() }, null, tipo, de, 'Teste'), id });
+    await s.fluxo.db.transacao(async (tx) => {
+      tx.gravar('tarefas', nova('tarefa-cleide', 'outro', 'cleide'));
+      tx.gravar('tarefas', nova('decisao-gilmar', 'decidir_sem_resposta', 'gilmar'));
+    });
+    for (const [rota, m] of Object.entries(MATRIZ)) {
+      const { casos, publicacoes } = await s.fluxo.listas();
+      const titular = (await s.fluxo.config()).responsaveis as Record<string, string>;
+      const caso = casos.find((c) => c.etapa === m.caso && !c.pausado && (!titular[c.etapa] || c.responsavelId === titular[c.etapa]));
+      assert.ok(!m.caso || caso, `demonstração sem caso em ${m.caso}`);
+      const id = caso?.id ?? (rota.includes('/tarefas/') ? (rota.endsWith('decidir') ? 'decisao-gilmar' : 'tarefa-cleide') : rota.includes('/usuarios/') ? 'nova_pessoa' : publicacoes[0].id);
+      const [metodo, caminho] = rota.split(' ');
+      const r = await s.chamar(quem, caminho.replace(':id', id), metodo === 'GET' ? undefined : { versao: caso?.versao, ...m.corpo }, metodo);
+      assert.equal(r.status === 403, !m.quem.includes(quem), `${quem} em ${rota}: ${r.status} ${r.corpo?.error ?? ''}`);
+      assert.notEqual(r.status, 500, rota);
+    }
+  }));
+  const s = await subir(t);
+  for (const rota of Object.keys(MATRIZ)) {
+    const [metodo, caminho] = rota.split(' ');
+    const r = await s.chamar('fora@exemplo.com', caminho.replace(':id', 'x'), metodo === 'GET' ? undefined : {}, metodo);
+    assert.equal(r.status, 403, `conta de fora em ${rota}`);
+  }
+});
+
+test('cada um recebe só o seu: tarefas, casos, publicações e e-mails', async (t) => {
+  const s = await subir(t);
+  const cfg = await s.fluxo.config();
+  for (const q of TODOS) {
+    const { corpo } = await s.chamar(q, '/painel');
+    const tudo = GESTAO.includes(q);
+    if (!tudo) {
+      assert.ok(corpo.tarefas.every((x: Tarefa) => x.responsavelId === q), q);
+      assert.ok(corpo.casos.every((c: Caso) => c.responsavelId === q || (cfg.responsaveis as Record<string, string>)[c.etapa] === q), q);
+      assert.deepEqual(corpo.permissoes, ['usarPainel'], q);
+      const h = await s.chamar(q, '/historico');
+      assert.ok(h.corpo.itens.every((x: { usuarioId: string }) => x.usuarioId === q), q);
+    }
+    assert.equal(corpo.publicacoes.length > 0, ['gilmar', 'luis'].includes(q), q);
+    assert.equal(corpo.equipe.some((u: Usuario) => u.email), q === 'gilmar', q);
+  }
 });
 
 test('só o Gilmar decide o caso parado; tarefa de um não é concluída por outro', async (t) => {
@@ -277,7 +368,7 @@ test('agendador sem configuração ou sem token é recusado; demo nunca liga em 
   assert.equal(await chamadaDoAgendador('Bearer x', { SCHEDULER_AUDIENCE: 'a', SCHEDULER_SERVICE_ACCOUNT: 'b' }), false);
   assert.equal(demoPermitida({ PAINEL_DEMO: 'true', NODE_ENV: 'production' }), false);
   assert.equal(demoPermitida({ PAINEL_DEMO: 'true', K_SERVICE: 'x' }), false);
-  assert.deepEqual(lerTeamEmails('gilmar=A@x.com; estranho=b@x.com;laura=l@x.com'), { gilmar: 'a@x.com', laura: 'l@x.com' });
+  assert.deepEqual(lerTeamEmails('gilmar=A@x.com; laura=l@x.com;carlos='), { gilmar: 'a@x.com', laura: 'l@x.com' });
 });
 
 test('indicadores ignoram ação desfeita', () => {

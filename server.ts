@@ -52,9 +52,9 @@ import {
 } from './src/utils/googleCloudWorkspace.ts';
 import { computeInstallmentStatus, dataDeCobranca, getTodayISO } from './src/utils/honorariosLogic.ts';
 import { normalizeText } from './src/utils/sheetArchitecture.ts';
-import { permissoesDe, type Permissao, type Usuario } from './src/flow/dominio.ts';
-import { criarVerificadorDeAcesso } from './src/server/acesso.ts';
-import { chamadaDoAgendador, criarPainel, lerTeamEmails } from './src/server/painel.ts';
+import { permissoesDaPessoa, type Permissao, type Usuario } from './src/flow/dominio.ts';
+import { criarVerificadorDeAcesso, lerTeamEmails, situacaoDasListas } from './src/server/acesso.ts';
+import { chamadaDoAgendador, criarPainel } from './src/server/painel.ts';
 import { criarRotas } from './src/server/rotas.ts';
 import { criarLeitorDeProcessos, ErroProcessos } from './src/server/processos.ts';
 
@@ -937,7 +937,7 @@ async function requireAuthorizedUser(
 
 /** No ambiente de teste, honorários não existem para ninguém. */
 const permissoesAqui = (u: Usuario): Permissao[] =>
-  permissoesDe(u.perfil).filter((p) => !(painel?.teste && p === 'honorarios'));
+  permissoesDaPessoa(u).filter((p) => !(painel?.teste && p === 'honorarios'));
 
 const requirePermission =
   (permissao: Permissao): express.RequestHandler =>
@@ -985,11 +985,16 @@ const painel = await criarPainel({
   conferencias: listarConferencias,
   log: (nivel, msg, extra) => logCloudEvent(nivel, 'Painel', msg, extra),
 });
+const equipe = lerTeamEmails(process.env.TEAM_EMAILS);
+if (!painel) {
+  const listas = situacaoDasListas(equipe);
+  logCloudEvent(listas.ok ? 'INFO' : 'WARNING', 'Acesso', 'Quem entra com o painel desligado.', listas);
+}
 const verificarPeloCadastro = criarVerificadorDeAcesso({
   projectId: FIREBASE_PROJECT_ID,
   fluxo: painel?.fluxo ?? null,
   demo: painel?.demo ?? false,
-  equipe: lerTeamEmails(process.env.TEAM_EMAILS),
+  equipe,
 });
 
 /** Processos do escritório. Independe do painel de tarefas. */

@@ -48,6 +48,8 @@ export interface Usuario {
   perfil: Perfil;
   assinaProtocolo: boolean;
   ativo: boolean;
+  /** Última mudança feita pelo gestor. Daí em diante, TEAM_EMAILS não mexe mais na pessoa. */
+  editadoEm?: string;
 }
 
 export interface Caso {
@@ -382,26 +384,58 @@ const PERMISSOES: Record<Perfil, Permissao[]> = {
   consulta: ['verProcessos', 'honorarios'],
 };
 
+/**
+ * Limites por pessoa. Valem acima do acesso escolhido na tela: nem o gestor dá
+ * honorários ou assinatura de protocolo a quem não está aqui. Mudar é decisão
+ * do escritório e passa pelo código.
+ */
+const VEEM_HONORARIOS = ['gilmar', 'paulo', 'luis'];
+const SEM_ASSINATURA = ['luis', 'carlos', 'paulo_filho', 'cleide', 'laura'];
+
 export const permissoesDe = (perfil: Perfil): Permissao[] => PERMISSOES[perfil] ?? [];
-export const pode = (u: Pick<Usuario, 'perfil'>, p: Permissao) => permissoesDe(u.perfil).includes(p);
+/** O que a pessoa pode de fato: o papel, menos o que o limite dela tira. */
+export const permissoesDaPessoa = (u: Pick<Usuario, 'id' | 'perfil'>): Permissao[] =>
+  permissoesDe(u.perfil).filter((p) => p !== 'honorarios' || u.perfil === 'consulta' || VEEM_HONORARIOS.includes(u.id));
+export const pode = (u: Pick<Usuario, 'id' | 'perfil'>, p: Permissao) => permissoesDaPessoa(u).includes(p);
+export const podeTerAssinatura = (id: string) => !SEM_ASSINATURA.includes(id);
+export const assina = (u: Pick<Usuario, 'id' | 'assinaProtocolo'>) => u.assinaProtocolo && podeTerAssinatura(u.id);
 
 export const NOME_PERFIL: Record<Perfil, string> = {
   gestor: 'Gestão: vê e configura tudo',
-  socio: 'Sócio: visão geral e honorários',
+  socio: 'Sócio: visão geral, sem publicações',
   visao: 'Visão de tudo, sem distribuir',
   equipe: 'Equipe: só as próprias tarefas',
   consulta: 'Só consulta: processos e honorários',
 };
 
+/**
+ * Referência do escritório: quem é quem e qual o papel. O e-mail não fica aqui
+ * porque o repositório pode ser lido por terceiros; ele vem de TEAM_EMAILS.
+ */
 export const EQUIPE_INICIAL: Omit<Usuario, 'email'>[] = [
-  { id: 'gilmar', nome: 'Gilmar', funcao: 'Confere, protocola e distribui publicações', perfil: 'gestor', assinaProtocolo: true, ativo: true },
+  { id: 'gilmar', nome: 'Gilmar', funcao: 'Conferência final, protocolo e publicações', perfil: 'gestor', assinaProtocolo: true, ativo: true },
   { id: 'paulo', nome: 'Paulo', funcao: 'Venda, cobrança e assinatura de protocolo', perfil: 'socio', assinaProtocolo: true, ativo: true },
   { id: 'luis', nome: 'Luis', funcao: 'Contratos e procurações', perfil: 'visao', assinaProtocolo: false, ativo: true },
   { id: 'carlos', nome: 'Carlos', funcao: 'Minutas e cobrança de documentos', perfil: 'equipe', assinaProtocolo: false, ativo: true },
-  { id: 'paulo_filho', nome: 'Paulo Filho', funcao: 'Correção', perfil: 'equipe', assinaProtocolo: false, ativo: true },
-  { id: 'cleide', nome: 'Dra. Cleide', funcao: 'Emendas', perfil: 'equipe', assinaProtocolo: false, ativo: true },
+  { id: 'paulo_filho', nome: 'Paulo Filho', funcao: 'Correção e preparo do protocolo', perfil: 'equipe', assinaProtocolo: false, ativo: true },
+  { id: 'cleide', nome: 'Dra. Cleide', funcao: 'Emendas e protocolo delas', perfil: 'equipe', assinaProtocolo: false, ativo: true },
   { id: 'laura', nome: 'Laura', funcao: 'Audiências e execuções', perfil: 'equipe', assinaProtocolo: false, ativo: true },
 ];
+
+/** Pessoas com nota de auditoria: o e-mail deve ser revisto pelo escritório. */
+const REVISAR_EMAIL = ['luis'];
+const CONTA_PESSOAL = /@(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|uol|bol|terra)\./i;
+export const emailARevisar = (u: { id: string; email?: string }) =>
+  REVISAR_EMAIL.includes(u.id) && CONTA_PESSOAL.test(u.email ?? '');
+
+/** O que o gestor precisa conferir no acesso de uma pessoa. Só aponta; nada muda sozinho. */
+export function notasDeAcesso(u: Pick<Usuario, 'id' | 'perfil'> & { email?: string }): string[] {
+  const papel = EQUIPE_INICIAL.find((x) => x.id === u.id)?.perfil;
+  return [
+    ...(emailARevisar(u) ? ['Entra com e-mail pessoal. Avaliar um do escritório.'] : []),
+    ...(papel && papel !== u.perfil ? [`Fora da referência, que é "${NOME_PERFIL[papel]}".`] : []),
+  ];
+}
 
 /** Quem enxerga um caso: visão geral, responsável atual ou titular da etapa. */
 export function podeVerCaso(u: Usuario, caso: Caso, cfg: Configuracao): boolean {

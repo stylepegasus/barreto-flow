@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   getAuthorizedEmails,
   isAuthorizedEmail,
@@ -32,34 +33,24 @@ function createSignedJwt(
   return `${header}.${payload}.${signature}`;
 }
 
-test('getAuthorizedEmails and isAuthorizedEmail support env allowlist and backend fallback regardless of casing or spaces', () => {
-  const fallbackList = getAuthorizedEmails('');
-  assert.equal(fallbackList.length, 3);
-  assert.equal(isAuthorizedEmail('stylepegasus.snkrs@gmail.com', ''), true);
-  assert.equal(isAuthorizedEmail('  STYLEPEGASUS.SNKRS@GMAIL.COM  ', ''), true);
-  assert.equal(isAuthorizedEmail('BarretoAdvocacia01@Gmail.Com', ''), true);
-  assert.equal(isAuthorizedEmail('agendabarretoadvocacia@gmail.com', ''), true);
-  assert.equal(isAuthorizedEmail('\tAgendaBarretoAdvocacia@GMAIL.COM\n', ''), true);
+const LISTA = 'socio@barreto.adv.br, financeiro@barreto.adv.br';
 
-  const envValue = 'socio@barreto.adv.br, financeiro@barreto.adv.br';
-  assert.deepEqual(getAuthorizedEmails(envValue), [
-    'socio@barreto.adv.br',
-    'financeiro@barreto.adv.br',
-  ]);
-  assert.equal(isAuthorizedEmail('SOCIO@BARRETO.ADV.BR', envValue), true);
-  assert.equal(isAuthorizedEmail('stylepegasus.snkrs@gmail.com', envValue), false);
+test('lista de e-mails: vem só da variável, sem conta padrão no código', () => {
+  // Variável ausente ou vazia fecha a porta para todos.
+  assert.deepEqual(getAuthorizedEmails(''), []);
+  assert.equal(isAuthorizedEmail('socio@barreto.adv.br', ''), false);
+  assert.doesNotMatch(readFileSync(new URL('./authAllowlist.ts', import.meta.url), 'utf8'), /[\w.]+@[\w.]+/);
+
+  assert.deepEqual(getAuthorizedEmails(LISTA), ['socio@barreto.adv.br', 'financeiro@barreto.adv.br']);
+  assert.deepEqual(getAuthorizedEmails('a@x.com;A@x.com\nb@x.com'), ['a@x.com', 'b@x.com']);
+  assert.equal(isAuthorizedEmail('  SOCIO@BARRETO.ADV.BR\n', LISTA), true);
 });
 
-test('isAuthorizedEmail rejects other emails, domains, empty values, and lookalikes', () => {
-  assert.equal(isAuthorizedEmail('intruso@gmail.com', ''), false);
-  assert.equal(isAuthorizedEmail('barretoadvocacia01@hotmail.com', ''), false);
-  assert.equal(isAuthorizedEmail('barretoadvocacia01@gmail.com.br', ''), false);
-  assert.equal(isAuthorizedEmail('stylepegasus@gmail.com', ''), false);
-  assert.equal(isAuthorizedEmail('', ''), false);
-  assert.equal(isAuthorizedEmail('   ', ''), false);
-  assert.equal(isAuthorizedEmail(null, ''), false);
-  assert.equal(isAuthorizedEmail(undefined, ''), false);
-  assert.equal(normalizeEmail(' Test@Gmail.Com '), 'test@gmail.com');
+test('lista de e-mails: recusa outra conta, domínio parecido e valor vazio', () => {
+  for (const e of ['intruso@exemplo.com', 'socio@barreto.com', 'socio@barreto.adv.br.com', 'ocio@barreto.adv.br', '', '   ', null, undefined]) {
+    assert.equal(isAuthorizedEmail(e, LISTA), false, String(e));
+  }
+  assert.equal(normalizeEmail(' Test@Exemplo.Com '), 'test@exemplo.com');
   assert.equal(
     UNAUTHORIZED_USER_MESSAGE,
     'PODE FECHAR A ABA! VOCÊ NÃO ESTÁ AUTORIZADO, MALANDRO(a)!'
@@ -83,7 +74,7 @@ test('verifyFirebaseIdTokenAndAllowlist enforces token validity (401), email_ver
     projectId,
     nowSeconds: nowSec,
     certsProvider,
-    allowedEmailsEnv: '',
+    allowedEmailsEnv: LISTA,
   });
   assert.equal(missingRes.ok, false);
   assert.equal(missingRes.status, 401);
@@ -95,12 +86,12 @@ test('verifyFirebaseIdTokenAndAllowlist enforces token validity (401), email_ver
     sub: 'uid-1',
     iat: nowSec - 7200,
     exp: nowSec - 10,
-    email: 'barretoadvocacia01@gmail.com',
+    email: 'financeiro@barreto.adv.br',
     email_verified: true,
   });
   const expiredRes = await verifyFirebaseIdTokenAndAllowlist(
     `Bearer ${expiredToken}`,
-    { projectId, nowSeconds: nowSec, certsProvider, allowedEmailsEnv: '' }
+    { projectId, nowSeconds: nowSec, certsProvider, allowedEmailsEnv: LISTA }
   );
   assert.equal(expiredRes.ok, false);
   assert.equal(expiredRes.status, 401);
@@ -112,12 +103,12 @@ test('verifyFirebaseIdTokenAndAllowlist enforces token validity (401), email_ver
     sub: 'uid-unverified',
     iat: nowSec - 60,
     exp: nowSec + 3600,
-    email: 'barretoadvocacia01@gmail.com',
+    email: 'financeiro@barreto.adv.br',
     email_verified: false,
   });
   const unverifiedRes = await verifyFirebaseIdTokenAndAllowlist(
     `Bearer ${unverifiedEmailToken}`,
-    { projectId, nowSeconds: nowSec, certsProvider, allowedEmailsEnv: '' }
+    { projectId, nowSeconds: nowSec, certsProvider, allowedEmailsEnv: LISTA }
   );
   assert.equal(unverifiedRes.ok, false);
   assert.equal(unverifiedRes.status, 403);
@@ -129,12 +120,12 @@ test('verifyFirebaseIdTokenAndAllowlist enforces token validity (401), email_ver
     sub: 'uid-2',
     iat: nowSec - 60,
     exp: nowSec + 3600,
-    email: 'invasor@gmail.com',
+    email: 'invasor@exemplo.com',
     email_verified: true,
   });
   const unauthorizedRes = await verifyFirebaseIdTokenAndAllowlist(
     `Bearer ${unauthorizedToken}`,
-    { projectId, nowSeconds: nowSec, certsProvider, allowedEmailsEnv: '' }
+    { projectId, nowSeconds: nowSec, certsProvider, allowedEmailsEnv: LISTA }
   );
   assert.equal(unauthorizedRes.ok, false);
   assert.equal(unauthorizedRes.status, 403);
@@ -147,14 +138,14 @@ test('verifyFirebaseIdTokenAndAllowlist enforces token validity (401), email_ver
     sub: 'uid-3',
     iat: nowSec - 60,
     exp: nowSec + 3600,
-    email: 'StylePegasus.Snkrs@Gmail.com',
+    email: 'Socio@Barreto.adv.br',
     email_verified: true,
   });
   const authorizedRes = await verifyFirebaseIdTokenAndAllowlist(
     `Bearer ${authorizedToken}`,
-    { projectId, nowSeconds: nowSec, certsProvider, allowedEmailsEnv: '' }
+    { projectId, nowSeconds: nowSec, certsProvider, allowedEmailsEnv: LISTA }
   );
   assert.equal(authorizedRes.ok, true);
   assert.equal(authorizedRes.status, 200);
-  assert.equal(authorizedRes.email, 'stylepegasus.snkrs@gmail.com');
+  assert.equal(authorizedRes.email, 'socio@barreto.adv.br');
 });
