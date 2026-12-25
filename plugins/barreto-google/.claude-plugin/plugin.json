@@ -1,0 +1,8 @@
+{
+  "name": "barreto-google",
+  "displayName": "Google Cloud e Firebase do Barreto Flow",
+  "version": "0.1.0",
+  "description": "Consulta o Google Cloud e o Firebase do Barreto Flow: serviço, publicações, erros, bancos, login e regras. Só leitura, sem abrir documentos.",
+  "author": { "name": "Barreto Advocacia" },
+  "repository": "https://github.com/stylepegasus/barreto-flow"
+}

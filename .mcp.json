@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "barreto-google": {
+      "command": "node",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/plugins/barreto-google/servidor.mjs"],
+      "env": { "NODE_USE_ENV_PROXY": "1" }
+    }
+  }
+}

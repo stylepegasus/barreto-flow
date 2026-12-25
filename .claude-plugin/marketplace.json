@@ -1,0 +1,12 @@
+{
+  "name": "barreto-flow",
+  "owner": { "name": "Barreto Advocacia" },
+  "description": "Plugins de uso interno do Barreto Flow",
+  "plugins": [
+    {
+      "name": "barreto-google",
+      "source": "./plugins/barreto-google",
+      "description": "Consulta o Google Cloud e o Firebase do Barreto Flow, só leitura"
+    }
+  ]
+}
