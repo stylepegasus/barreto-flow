@@ -12,6 +12,7 @@ Sistema interno de tarefas do escritório (do contrato ao protocolo, publicaçõ
 - **Painel de tarefas (instalar, usar, recuperar):** [`docs/PAINEL.md`](./docs/PAINEL.md).
 - **Quem entra e o que cada um pode:** [`docs/ACESSOS.md`](./docs/ACESSOS.md).
 - **Publicar, conferir e voltar atrás:** [`docs/SAO-PAULO.md`](./docs/SAO-PAULO.md).
+- **Claude consultando o Google Cloud e o Firebase:** [`docs/PLUGIN-GOOGLE.md`](./docs/PLUGIN-GOOGLE.md).
 - **Documentação Operacional e Histórico:** consulte [`docs/OPERATIONS.md`](./docs/OPERATIONS.md).
 
 ## Execução Local
