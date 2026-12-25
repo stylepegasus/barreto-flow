@@ -25,11 +25,14 @@ test('mascara o que identifica pessoa, processo ou credencial', () => {
     'autos 0001234-56.2026.8.07.0001': 'autos [processo]',
     'autos 00012345620268070001': 'autos [processo]',
     'ligar para (61) 99999-1234': 'ligar para [telefone]',
+    'fixo (61) 3333-4444, 61 3333-4444 e +55 61 3333-4444': 'fixo [telefone], [telefone] e [telefone]',
     'Authorization: Bearer abc.def-123': 'Authorization: [credencial]',
     'GET https://site.app/api/x?nome=Maria': 'GET https://site.app/api/x?[...]',
   };
   for (const [entrada, saida] of Object.entries(casos)) assert.equal(mascarar(entrada), saida);
-  assert.equal(mascarar('porta 8080, revisão 00042-abc'), 'porta 8080, revisão 00042-abc');
+  for (const intacto of ['porta 8080, revisão 00042-abc', 'período 2025-2026', '2026-12-25T04:10:02Z']) {
+    assert.equal(mascarar(intacto), intacto);
+  }
 });
 
 test('valor de variável do serviço nunca sai', async () => {
@@ -65,6 +68,16 @@ test('nenhuma consulta escreve nem abre documento, segredo ou usuário', async (
     assert.doesNotMatch(url, /\/documents|:access|accounts/);
     assert.match(new URL(url).hostname, /\.googleapis\.com$/);
   }
+});
+
+test('registro traz o motivo da falha, mascarado, e omite os demais campos', async () => {
+  const { consultas } = google({
+    'entries:list': [200, { entries: [{ severity: 'ERROR', jsonPayload: {
+      message: 'A planilha não foi lida.', codigo: 'sem_acesso', erro: 'negado a ana@exemplo.com', cliente: 'SIGILO',
+    } }] }],
+  });
+  const { linhas } = await consultas.registros();
+  assert.equal(linhas[0].texto, 'A planilha não foi lida. | codigo=sem_acesso | erro=negado a [e-mail]');
 });
 
 test('lista de várias páginas vem inteira', async () => {

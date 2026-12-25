@@ -19,8 +19,21 @@ export function mascarar(texto) {
     .replace(/\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g, '[CNPJ]')
     .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[CPF]')
     .replace(/(?:\+?55[\s-]?)?\(?\b\d{2}\)?[\s-]?9\d{4}[\s-]?\d{4}\b/g, '[telefone]')
+    // Fixo só com DDD e separador: dez dígitos corridos podem ser outra coisa.
+    .replace(/(?:\+?55[\s-]?)?(?:\(\d{2}\)\s?[2-5]\d{3}[\s-]?|\b\d{2}[\s-]?[2-5]\d{3}-)\d{4}\b/g, '[telefone]')
     .replace(/\b(Bearer\s+|ya29\.|AIza|sk-ant-)[\w.~+/-]+=*/g, '[credencial]')
     .replace(/(https?:\/\/[^\s?"']+)\?[^\s"']*/g, '$1?[...]');
+}
+
+// O servidor grava o motivo da falha fora de "message" (logCloudEvent, em
+// server.ts). Lista fechada: os outros campos podem trazer dado de cliente.
+const CAMPOS_DO_MOTIVO = ['component', 'codigo', 'erro', 'error', 'motivo'];
+function textoEstruturado(json) {
+  if (!json) return undefined;
+  const motivo = CAMPOS_DO_MOTIVO
+    .filter((c) => ['string', 'number'].includes(typeof json[c]))
+    .map((c) => `${c}=${json[c]}`);
+  return [json.message, ...motivo].filter(Boolean).join(' | ') || undefined;
 }
 
 async function obterToken() {
@@ -147,7 +160,7 @@ export function criarConsultas({ buscar = fetch, token = obterToken } = {}) {
       });
       const linhas = (d.entries ?? []).map((e) => {
         const h = e.httpRequest;
-        const texto = e.textPayload ?? e.jsonPayload?.message ?? e.protoPayload?.status?.message
+        const texto = e.textPayload ?? textoEstruturado(e.jsonPayload) ?? e.protoPayload?.status?.message
           ?? (h ? `${h.requestMethod} ${h.status} ${h.requestUrl}` : '(registro sem texto)');
         return { quando: e.timestamp, gravidade: e.severity, texto: mascarar(texto).slice(0, 500) };
       });
