@@ -106,6 +106,12 @@ Os registros anteriores a 2026-12-24 citam a região antiga. Vale a seção 1.
 - **Login** pede só a identidade; Sheets, Drive e Agenda são pedidos apenas na conexão manual.
 - **Identidade visual** do Brand Kit, com tema escuro (padrão) e claro.
 
+### 2026-12-25 — Cada cliente com a própria pasta do Drive
+- **Defeito:** Honorários ligava a cliente à primeira pasta com dois nomes em comum, na ordem em que o Google respondia. A pasta mudava entre leituras e podia ser de outra pessoa.
+- **Regra nova** (`src/utils/pastaDaCliente.ts`): nome igual, uma letra diferente ou nome abreviado com o mesmo primeiro nome. Pasta que serve a duas clientes não vai para nenhuma: aparece "Sem pasta no Drive".
+- **Pasta repetida:** vale a da etapa em andamento, e a Conferência lista a outra.
+- **Registro do servidor:** `WorkspaceSync` mostra o tempo da planilha, do Drive e da agenda em `tempos`, e `semPasta`.
+
 ### 2026-12-25 — Painel ligado em produção
 - **Revisão:** `barreto-flow-git-00006-h2l`, com o banco `barreto-flow` em `southamerica-east1`. Cobrança, Drive do painel, DJEN e e-mail continuam desligados.
 - **Scripts com login por token:** a cota caía no projeto de quem emitiu o token, e a criação da conta `flow-agendador` falhou. Os scripts agora fixam a cota no projeto do app.

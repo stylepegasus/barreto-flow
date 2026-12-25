@@ -381,6 +381,10 @@ async function fetchDriveEtapasNative(
     })
   );
 
+  // As etapas chegam em ordem variável. A lista sai sempre igual.
+  const ordem = (c: (typeof clientFoldersWithStage)[number]) => `${c.etapa}\n${c.folder.name}\n${c.folder.id}`;
+  clientFoldersWithStage.sort((a, b) => (ordem(a) < ordem(b) ? -1 : 1));
+
   // 3. Arquivos das pastas de cliente, em lotes. O lote que falha é dividido até
   // isolar a pasta com problema, e ela conta como não lida: nunca como vazia.
   const arquivosPorPasta = new Map<string, DriveApiFileEntry[]>();
@@ -451,7 +455,10 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
   calendarIncluded: boolean;
   /** Período que a agenda precisa cobrir, derivado das parcelas em aberto. */
   periodoAgenda: { de: string; ate: string };
+  /** Milissegundos de cada fonte, para o registro do servidor. */
+  tempos: { planilha: number; drive: number; agenda: number };
 }> {
+  const inicio = Date.now();
   const token = await getGoogleCloudWorkspaceAccessToken(
     options.accessTokenOverride
   );
@@ -473,6 +480,8 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
     options.controleSheetId ?? '',
     token
   );
+
+  const fimPlanilha = Date.now();
 
   // 3º Drive: a falha é informada, não vira "pasta inexistente".
   let driveEtapas: AppsScriptDriveEtapaRow[] = [];
@@ -509,6 +518,8 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
       };
     }
   }
+
+  const fimDrive = Date.now();
 
   // 4º Calendar: período definido pelos vencimentos em aberto da planilha.
   const periodoAgenda = calcularPeriodoAgenda(
@@ -549,6 +560,11 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
     },
     calendarIncluded: agenda.leitura.status === 'lida',
     periodoAgenda,
+    tempos: {
+      planilha: fimPlanilha - inicio,
+      drive: fimDrive - fimPlanilha,
+      agenda: Date.now() - fimDrive,
+    },
   };
 }
 

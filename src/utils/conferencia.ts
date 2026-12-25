@@ -118,8 +118,14 @@ export function montarConferencia(
   const semPasta = r.driveUnavailable
     ? []
     : Object.values(r.healthByClientId)
-        .filter((h) => h.warnings.some((w) => w.source === 'drive'))
+        .filter((h) => h.warnings.some((w) => w.code === 'MISSING_DRIVE_FOLDER' || w.code === 'INVALID_DRIVE_URL'))
         .map((h) => h.clientName)
+        .sort((a, b) => a.localeCompare(b));
+
+  const repetidas = r.driveUnavailable
+    ? []
+    : Object.values(r.healthByClientId)
+        .flatMap((h) => h.warnings.filter((w) => w.code === 'DUPLICATE_DRIVE_FOLDER').map((w) => w.message))
         .sort((a, b) => a.localeCompare(b));
 
   const comItens = (g: GrupoConferido[]) => g.filter((x) => x.itens.length > 0);
@@ -154,6 +160,7 @@ export function montarConferencia(
       itens: itens(agenda.nomesDivergentes.filter((n) => n.severidade === 'warning').map(descreverNomeDivergente)),
     },
     { id: 'drive', titulo: 'Sem pasta válida no Drive', nota: 'Falta o link ou a pasta não foi encontrada.', itens: itens(semPasta) },
+    { id: 'drive-repetidas', titulo: 'Mais de uma pasta no Drive', nota: 'Vale a da etapa em andamento. Reúna os arquivos nela.', itens: itens(repetidas) },
     {
       id: 'celulas',
       titulo: 'Corrigir célula na planilha oficial',

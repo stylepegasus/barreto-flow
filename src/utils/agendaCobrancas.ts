@@ -576,7 +576,7 @@ export function separarCobrancasDoEvento(evento: EventoAgenda): EventoAgenda[] {
 // ---------------------------------------------------------------------------
 
 /** Igual, ou com uma única letra trocada, a mais ou a menos (5+ letras). */
-function tokenParecido(a: string, b: string): boolean {
+export function tokenParecido(a: string, b: string): boolean {
   if (a === b) return true;
   if (a.length < 5 || b.length < 5 || Math.abs(a.length - b.length) > 1) {
     return false;
@@ -615,7 +615,7 @@ function compararNomes(evento: string[], cadastro: string[]): NivelNome {
     : 'diferente';
 }
 
-const SUFIXOS_FAMILIARES = new Set([
+export const SUFIXOS_FAMILIARES = new Set([
   'filho', 'filha', 'junior', 'neto', 'neta', 'sobrinho', 'sobrinha',
 ]);
 
@@ -743,7 +743,7 @@ export function chaveParcela(clienteId: string, parcelaId: string): string {
   return `${clienteId}|${parcelaId}`;
 }
 
-function nomeDaPasta(pasta: string): string {
+export function nomeDaPasta(pasta: string): string {
   return pasta
     .replace(/^(?:[a-z]{1,5}\s*[-–_.]?\s*\d{1,5}|\d{1,5})\s*[-–—._|:]\s*/i, '')
     .replace(

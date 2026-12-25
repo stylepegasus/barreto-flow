@@ -626,6 +626,8 @@ async function fetchAndMapWorkspaceFromServer(): Promise<{
           parcelas: mapped.summary.parcelasCount,
           driveFiles: mapped.summary.driveFilesCount,
           driveLeitura: payload.driveLeitura?.status,
+          semPasta: mapped.healthReport.missingDriveCount,
+          tempos: nativeRes.tempos,
           ...resumoAgendaParaLog(mapped),
         });
         return { data: mapped, engine: 'google_cloud_native' as const };

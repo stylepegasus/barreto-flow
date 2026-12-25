@@ -35,12 +35,14 @@ import {
   resolverLeituraAgenda,
   type AuditoriaAgenda,
 } from './agendaCobrancas.ts';
+import { criarLocalizadorDePasta } from './pastaDaCliente.ts';
 import { aplicarControleCobrancas, type AuditoriaControle } from './controleCobrancas.ts';
 
 export type SyncWarningCode =
   | 'CORRUPTED_SHEET_ROW'
   | 'MISSING_DRIVE_FOLDER'
   | 'INVALID_DRIVE_URL'
+  | 'DUPLICATE_DRIVE_FOLDER'
   | 'MISSING_CALENDAR_EVENT'
   | 'ORPHAN_CALENDAR_EVENT'
   | 'CALENDAR_DIVERGENCE';
@@ -110,66 +112,6 @@ export type EnrichedAppsScriptSyncResult = Omit<AppsScriptSyncResult, 'clients'>
   parseIssues: RowParseIssue[];
   healthReport: PortfolioHealthReport;
 };
-
-interface IndexedDriveMatch {
-  etapa: DriveStage;
-  rawEtapa: string;
-  nomePasta: string;
-  urlPasta: string;
-  normalizedPasta: string;
-  arquivos: DriveFileItem[];
-}
-
-function stripFolderDecorators(folderName: string): string {
-  return normalizeText(
-    folderName
-      .replace(/^(?:[a-z]{1,5}\s*[-–_.]?\s*\d{1,5}|\d{1,5})\s*[-–—._|:]\s*/i, '')
-      .replace(/\s*\([^)]*\)\s*/g, ' ')
-      .replace(
-        /\s*[-–—_|/]\s*(div[oó]rcio|pens[aã]o|guarda|alimentos|invent[aá]rio|fam[ií]lia|curatela|interdi[çc][aã]o).*$/i,
-        ''
-      )
-  );
-}
-
-function findMatchingDriveEtapa(
-  clientName: string,
-  indexedDrive: IndexedDriveMatch[]
-): IndexedDriveMatch | undefined {
-  const normClient = normalizeText(clientName);
-  if (!normClient) return undefined;
-
-  // 1. Exact match on full folder name or stripped name
-  const exact = indexedDrive.find(
-    (d) =>
-      d.normalizedPasta === normClient ||
-      stripFolderDecorators(d.nomePasta) === normClient
-  );
-  if (exact) return exact;
-
-  // 2. Partial inclusion (folder contains client name or vice versa, min 4 chars)
-  const partial = indexedDrive.find(
-    (d) =>
-      d.normalizedPasta.length >= 4 &&
-      (d.normalizedPasta.includes(normClient) ||
-        normClient.includes(d.normalizedPasta))
-  );
-  if (partial) return partial;
-
-  // 3. Multi-word token overlap (at least 2 matching significant tokens)
-  const clientTokens = normClient.split(' ').filter((t) => t.length >= 3);
-  if (clientTokens.length >= 2) {
-    return indexedDrive.find((d) => {
-      const folderTokens = new Set(
-        d.normalizedPasta.split(' ').filter((t) => t.length >= 3)
-      );
-      const matches = clientTokens.filter((t) => folderTokens.has(t));
-      return matches.length >= 2;
-    });
-  }
-
-  return undefined;
-}
 
 function parseParcelNumberPair(
   rawParcela: string | number | undefined,
@@ -386,6 +328,11 @@ export function runPortfolioHealthCheck(
       .filter((u) => isValidDriveFolderUrl(u))
   );
 
+  const pastaDaCliente = criarLocalizadorDePasta(
+    safeClients.map((c) => c.fullName),
+    safeDrive
+  );
+
   const issuesByClientId = new Map<string, RowParseIssue[]>();
   for (const issue of safeIssues) {
     const list = issuesByClientId.get(issue.clientId) ?? [];
@@ -448,6 +395,18 @@ export function runPortfolioHealthCheck(
           message: `URL da pasta do Drive não consta no índice atual de etapas do Drive.`,
         });
       }
+    }
+
+    const ligada = client.isCanceled ? undefined : pastaDaCliente(client.fullName);
+    if (ligada && ligada.repetidas.length > 0 && ligada.pasta.urlPasta === rawUrl) {
+      const descrever = (d: AppsScriptDriveEtapaRow) =>
+        `"${String(d.nomePasta ?? '').trim()}" em ${String(d.etapa ?? '').trim()}`;
+      warnings.push({
+        code: 'DUPLICATE_DRIVE_FOLDER',
+        severity: 'info',
+        source: 'drive',
+        message: `${client.fullName}: em uso ${descrever(ligada.pasta)}. Repetida: ${ligada.repetidas.map(descrever).join('; ')}.`,
+      });
     }
 
     // 3. Calendar check: resultado da conciliação evento a evento
@@ -577,7 +536,7 @@ export function mapAppsScriptPayload(
 
   const parseIssues: RowParseIssue[] = [];
 
-  const indexedDrive: IndexedDriveMatch[] = rawDriveEtapas
+  const normalizedDriveEtapas = rawDriveEtapas
     .filter((d) => Boolean(d) && String(d.nomePasta ?? '').trim().length > 0)
     .map((d) => {
       const arquivos: DriveFileItem[] = Array.isArray(d.arquivos)
@@ -600,26 +559,18 @@ export function mapAppsScriptPayload(
                 : undefined,
             }))
         : [];
-      const rawEtapa = String(d.etapa ?? '').trim() || DRIVE_STAGES[0];
       return {
-        etapa: resolveStage(d.etapa),
-        rawEtapa,
+        etapa: String(d.etapa ?? '').trim() || DRIVE_STAGES[0],
         nomePasta: String(d.nomePasta ?? '').trim(),
         urlPasta:
           String(d.urlPasta ?? '').trim() ||
           'https://drive.google.com/drive/my-drive',
-        normalizedPasta: normalizeText(String(d.nomePasta ?? '')),
         arquivos,
       };
     });
-
-  const normalizedDriveEtapas: AppsScriptDriveEtapaRow[] = indexedDrive.map(
-    (d) => ({
-      etapa: d.rawEtapa,
-      nomePasta: d.nomePasta,
-      urlPasta: d.urlPasta,
-      arquivos: d.arquivos,
-    })
+  const pastaDaCliente = criarLocalizadorDePasta(
+    rawClientes.map((c) => String(c?.nome ?? '')).filter(Boolean),
+    normalizedDriveEtapas
   );
 
   // Group installments by clientId and normalized client name (Sheets SSOT)
@@ -653,7 +604,7 @@ export function mapAppsScriptPayload(
     const id = String(c.id ?? `as-cli-${index + 1}`).trim() || `as-cli-${index + 1}`;
     const fullName = String(c.nome ?? 'Cliente').trim() || `Cliente ${index + 1}`;
     const rawCpf = String(c.cpf ?? '').trim();
-    const driveMatch = findMatchingDriveEtapa(fullName, indexedDrive);
+    const driveMatch = pastaDaCliente(fullName)?.pasta;
     if (driveMatch) {
       matchedDriveCount += 1;
     }
@@ -990,7 +941,7 @@ export function mapAppsScriptPayload(
     }
 
     const driveStage: DriveStage = driveMatch
-      ? driveMatch.etapa
+      ? resolveStage(driveMatch.etapa)
       : String(c.situacao ?? '').toLowerCase().includes('protocol')
         ? 'Protocolados / Processo Ativo'
         : DRIVE_STAGES[0];
@@ -1007,7 +958,7 @@ export function mapAppsScriptPayload(
       phone: rawPhone,
       caseType: String(c.acao ?? '').trim() || 'Direito de Família',
       driveStage,
-      rawDriveStage: driveMatch?.rawEtapa,
+      rawDriveStage: driveMatch?.etapa,
       driveFolderUrl,
       driveFiles: driveMatch?.arquivos ?? [],
       modality,

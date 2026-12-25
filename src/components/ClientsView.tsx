@@ -139,6 +139,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const limiteAgenda = limiteParaLancar(todayISO);
   const getClientWarnings = (client: EnrichedClientCase): ClientSyncWarning[] =>
     (client.syncWarnings ?? healthReport?.warningsByClientId[client.id] ?? []).filter((w) => {
+      // Pasta repetida aparece só na Conferência.
+      if (w.code === 'DUPLICATE_DRIVE_FOLDER') return false;
       if (w.code !== 'MISSING_CALENDAR_EVENT') return true;
       const parcela = client.installments.find((i) => i.id === w.installmentId);
       return !parcela || dataDeCobranca(parcela) <= limiteAgenda;
