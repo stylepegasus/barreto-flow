@@ -106,6 +106,12 @@ Os registros anteriores a 2026-12-24 citam a região antiga. Vale a seção 1.
 - **Login** pede só a identidade; Sheets, Drive e Agenda são pedidos apenas na conexão manual.
 - **Identidade visual** do Brand Kit, com tema escuro (padrão) e claro.
 
+### 2026-12-25 — Painel ligado em produção
+- **Revisão:** `barreto-flow-git-00006-h2l`, com o banco `barreto-flow` em `southamerica-east1`. Cobrança, Drive do painel, DJEN e e-mail continuam desligados.
+- **Scripts com login por token:** a cota caía no projeto de quem emitiu o token, e a criação da conta `flow-agendador` falhou. Os scripts agora fixam a cota no projeto do app.
+- **`configurar-acessos.sh`:** mostra juntas a pessoa que falta e a conta que sobra em `AUTHORIZED_EMAILS`.
+- **Drive em Honorários:** pasta de cliente que não respondia aparecia como vazia, e a contagem de arquivos oscilava. Agora a leitura é em lotes, tenta de novo e, se ainda faltar pasta, a conferência diz quantas.
+
 ### 2026-12-25 — Acesso por pessoa
 - **Mapa:** e-mail, pessoa, papel e rotas em [ACESSOS.md](ACESSOS.md). Os e-mails ficam em `TEAM_EMAILS` e no cadastro, nunca no repositório.
 - **Brechas fechadas:** saíram as contas padrão do código; conta autorizada sem pessoa é recusada quando Gilmar, Paulo e Luis estão vinculados; honorários e registro de protocolo têm limite por pessoa, que a tela não ultrapassa; a cobrança só vai para quem vê honorários; nome repetido em "Nova pessoa" não toma o acesso de quem já existe.

@@ -281,6 +281,64 @@ test('leitura nativa segue Planilha → Drive → Calendar, pagina a agenda e nu
   }
 });
 
+test('Drive: pasta que não responde é informada, nunca vira pasta vazia', async () => {
+  const originalFetch = globalThis.fetch;
+  const json = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), { status });
+  const pastas = Array.from({ length: 45 }, (_, i) => `cli${String(i).padStart(2, '0')}`);
+  let consultas = 0;
+  let recusada = '';
+  let tropecos = 0;
+  let semPais = false;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    if (url.host.startsWith('sheets')) {
+      return url.search.includes('sheets.properties.title')
+        ? json({ sheets: ['Clientes', 'Cobranças'].map((title) => ({ properties: { title } })) })
+        : json({
+            valueRanges: [
+              { values: [['Cliente', 'CPF', 'Honorário total', 'Recebido', 'Falta receber', '1º vencimento', 'Situação', 'ID cliente'], ['Mariana Prado', '', '500', '0', '500', '10/01/2028', 'EM DIA', 'BA-001']] },
+              { values: [['Cliente', 'Parcela', 'Vencimento', 'Previsto', 'Recebido', 'Falta receber', 'Situação', 'Último pagamento', 'Alerta', 'Quitar', 'ID parcela', 'ID cliente', 'Data confirmada'], ['Mariana Prado', '1/1', '10/01/2028', '500', '0', '500', 'EM DIA', '', '', '', 'P1', 'BA-001', 'TRUE']] },
+            ],
+          });
+    }
+    const q = url.searchParams.get('q') ?? '';
+    if (q.includes("'raiz' in")) return json({ files: [{ id: 'etapa', name: '01- Etapa' }] });
+    if (q.includes("'etapa' in")) return json({ files: pastas.map((id) => ({ id, name: id })) });
+    consultas += 1;
+    if (tropecos > 0) {
+      tropecos -= 1;
+      return tropecos % 2 ? json({}, 429) : json({ error: { errors: [{ reason: 'userRateLimitExceeded' }] } }, 403);
+    }
+    const pedidas = pastas.filter((id) => q.includes(`'${id}' in parents`));
+    if (pedidas.includes(recusada)) return json({}, 403);
+    return json({ files: pedidas.map((id) => ({ id: `arq-${id}`, name: `${id}.pdf`, ...(semPais ? {} : { parents: [id] }) })) });
+  }) as typeof fetch;
+  const ler = async () => {
+    consultas = 0;
+    const { payload } = await fetchWorkspaceFromGoogleCloudAPIs({ spreadsheetId: 's', driveRootFolderId: 'raiz', todayISO: '2026-12-23', accessTokenOverride: 't' });
+    const certas = payload.driveEtapas!.filter((e) => e.arquivos?.length === 1 && e.arquivos[0].nome === `${e.nomePasta}.pdf`);
+    return { leitura: payload.driveLeitura!, certas: certas.length, total: payload.driveEtapas!.length };
+  };
+  try {
+    assert.deepEqual(await ler(), { leitura: { status: 'lido' }, certas: 45, total: 45 });
+    assert.equal(consultas, 3);
+    // Limite de uso passageiro: tenta de novo e lê tudo.
+    tropecos = 2;
+    assert.deepEqual(await ler(), { leitura: { status: 'lido' }, certas: 45, total: 45 });
+    // Resposta sem dizer de que pasta é o arquivo: lê uma a uma, sem perder nenhum.
+    semPais = true;
+    assert.deepEqual(await ler(), { leitura: { status: 'lido' }, certas: 45, total: 45 });
+    semPais = false;
+    // Uma pasta recusada não derruba as outras, e a falha aparece.
+    recusada = 'cli07';
+    const r = await ler();
+    assert.deepEqual([r.leitura.status, r.certas, r.total], ['falhou', 44, 45]);
+    assert.match(r.leitura.motivo ?? '', /^1 de 45 pastas de clientes não responderam/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('GOOGLE_CALENDAR_ID ausente, "primary" ou só livre/ocupado nunca vale como agenda lida', async () => {
   assert.equal(resolveGoogleCloudNativeConfig({ GOOGLE_CALENDAR_ID: ' primary ' }).calendarId, '');
   assert.equal(

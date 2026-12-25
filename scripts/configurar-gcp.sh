@@ -16,6 +16,8 @@ LOCAL_BANCO="${LOCAL_BANCO:-$REGIAO}"     # não dá para mudar depois de criado
 BANCO="${BANCO:-barreto-flow}"
 SEGREDOS=(GEMINI_API_KEY ZAPSIGN_API_TOKEN APPS_SCRIPT_SECRET ANTHROPIC_API_KEY DRIVE_OAUTH_CLIENT_SECRET DRIVE_OAUTH_REFRESH_TOKEN)
 
+# Com login por token, a cota cairia no projeto de quem emitiu o token.
+export CLOUDSDK_BILLING_QUOTA_PROJECT="$PROJETO"
 g() { gcloud --project="$PROJETO" --quiet "$@"; }
 passo() { printf '\n== %s\n' "$*"; }
 

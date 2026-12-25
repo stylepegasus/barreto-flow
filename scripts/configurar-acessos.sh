@@ -19,6 +19,8 @@ command -v python3 >/dev/null || { echo "Falta python3."; exit 1; }
 [ -n "${TEAM_EMAILS:-}" ] || { echo "Defina TEAM_EMAILS neste terminal. O formato está no começo deste arquivo."; exit 1; }
 export TEAM_EMAILS
 
+# Com login por token, a cota cairia no projeto de quem emitiu o token.
+export CLOUDSDK_BILLING_QUOTA_PROJECT="$PROJETO"
 g() { gcloud --project="$PROJETO" --quiet "$@"; }
 umask 077
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -65,8 +67,9 @@ for p in PESSOAS:
         print(f"{p:<13} {mascara(equipe[p]):<27} {'sim' if p in HONORARIOS else 'não':<11} {'sim' if equipe[p] in lista else 'não'}")
 faltam = [p for p in HONORARIOS if p in equipe and equipe[p] not in lista]
 sobram = lista - {equipe[p] for p in HONORARIOS if p in equipe}
-if not erros and faltam: erros.append(f"AUTHORIZED_EMAILS não tem: {', '.join(faltam)}")
-if not erros and sobram: erros.append(f"AUTHORIZED_EMAILS tem conta além de Gilmar, Paulo e Luis: {', '.join(sorted(map(mascara, sobram)))}")
+if not erros:
+    if faltam: erros.append(f"AUTHORIZED_EMAILS não tem: {', '.join(faltam)}")
+    if sobram: erros.append(f"AUTHORIZED_EMAILS tem conta além de Gilmar, Paulo e Luis: {', '.join(sorted(map(mascara, sobram)))}")
 for n in ("PAINEL_ENABLED", "COBRANCA_TAREFAS"):
     if valor(n) == "true": erros.append(f"{n} está ligado, e deveria estar desligado")
 if "valueFrom" in env.get("TEAM_EMAILS", {}): erros.append("TEAM_EMAILS está no Secret Manager; este script só grava variável comum")

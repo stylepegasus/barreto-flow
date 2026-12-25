@@ -15,6 +15,8 @@ readonly SERVICO=barreto-flow-teste BANCO=barreto-flow-teste NOME_CONTA=flow-tes
 readonly CONTA="$NOME_CONTA@$PROJETO.iam.gserviceaccount.com"
 readonly SO_ESTE_BANCO="expression=resource.name==\"projects/$PROJETO/databases/$BANCO\",title=so-o-banco-de-teste"
 
+# Com login por token, a cota cairia no projeto de quem emitiu o token.
+export CLOUDSDK_BILLING_QUOTA_PROJECT="$PROJETO"
 g() { gcloud --project="$PROJETO" --quiet "$@"; }
 passo() { printf '\n== %s\n' "$*"; }
 confirmar() { # confirmar PERGUNTA RESPOSTA

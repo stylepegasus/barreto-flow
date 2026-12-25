@@ -65,13 +65,14 @@ Conta de fora recebe 403 em todas, e pedido sem login recebe 401. O teste `matri
 
 ## As duas listas
 
-| | Painel desligado (hoje) | Painel ligado |
+| | Painel desligado | Painel ligado (produção desde 2026-12-25) |
 |---|---|---|
 | Quem entra | `AUTHORIZED_EMAILS` | cadastro do painel |
 | O que `TEAM_EMAILS` faz | diz quem é cada e-mail; nunca abre a porta | primeira carga do cadastro |
 | Quem mantém | quem administra o Cloud Run | Gilmar, em **Equipe e regras** |
 
-- `AUTHORIZED_EMAILS` vazia ou ausente: **ninguém entra.** Não há conta padrão no código.
+- **Antes de desligar o painel,** confira se `AUTHORIZED_EMAILS` tem os mesmos e-mails de Gilmar, Paulo e Luis que estão em `TEAM_EMAILS`. Quem estiver diferente fica de fora.
+- `AUTHORIZED_EMAILS` vazia ou ausente, com o painel desligado: **ninguém entra.** Não há conta padrão no código.
 - `AUTHORIZED_EMAILS` deve ter só Gilmar, Paulo e Luis enquanto o painel estiver desligado. Os outros quatro não têm o que ver até lá.
 - Com Gilmar, Paulo e Luis em `TEAM_EMAILS`, conta autorizada sem pessoa é recusada. Antes disso, ela ainda entra para consulta, com honorários.
 - E-mail repetido, inválido ou com código errado em `TEAM_EMAILS`: o servidor não sobe, e a versão anterior continua no ar.
@@ -80,7 +81,7 @@ Conta de fora recebe 403 em todas, e pedido sem login recebe 401. O teste `matri
 
 ## Configurar na produção
 
-O script só lê, até receber `--aplicar` e a confirmação. Grava apenas `TEAM_EMAILS` e para se `AUTHORIZED_EMAILS` não tiver exatamente os três.
+O script só lê, até receber `--aplicar` e a confirmação. Grava apenas `TEAM_EMAILS` e para se `AUTHORIZED_EMAILS` não tiver exatamente os três. Serve para o painel desligado; ligado, ele para e nada muda.
 
 ```bash
 export TEAM_EMAILS='gilmar=;paulo=;luis=;carlos=;paulo_filho=;cleide=;laura='

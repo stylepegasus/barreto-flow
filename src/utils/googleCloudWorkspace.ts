@@ -43,7 +43,13 @@ const METADATA_TIMEOUT_MS = 2_500;
 const GOOGLE_API_TIMEOUT_MS = 20_000;
 const MAX_DRIVE_FILE_BYTES = 12 * 1024 * 1024;
 const MAX_FOLDER_TRAVERSAL_DEPTH = 12;
-const DRIVE_FILES_CONCURRENCY = 8;
+const DRIVE_FILES_CONCURRENCY = 4;
+/** Pastas de cliente por consulta. Uma consulta por pasta estourava o tempo. */
+const DRIVE_PASTAS_POR_LOTE = 20;
+const DRIVE_TENTATIVAS = 3;
+const DRIVE_ESPERA_MS = 300;
+/** Depois disto, o que falta vira falha informada, em vez de segurar a tela. */
+const DRIVE_LIMITE_MS = 60_000;
 
 const OFFICIAL_TABS_TO_FETCH = [
   { name: 'Dashboard', range: "'Dashboard'!A1:L35" },
@@ -269,6 +275,27 @@ interface DriveApiFileEntry {
   trashed?: boolean;
 }
 
+/** Repete só o que costuma passar sozinho: limite de uso, erro do Google e demora. */
+async function pedirAoDrive(url: string, headers: Record<string, string>): Promise<Response> {
+  for (let vez = 1; ; vez += 1) {
+    let res: Response | null = null;
+    let erro: unknown = new Error('DRIVE_API_SEM_RESPOSTA');
+    try {
+      res = await fetchWithTimeout(url, { headers }, GOOGLE_API_TIMEOUT_MS);
+      // O Drive também responde 403 quando o limite de uso estoura.
+      const limiteDeUso = res.status === 403 && /rateLimit/i.test(await res.clone().text());
+      if (res.status !== 429 && res.status < 500 && !limiteDeUso) return res;
+    } catch (e: unknown) {
+      erro = e;
+    }
+    if (vez === DRIVE_TENTATIVAS) {
+      if (res) return res;
+      throw erro;
+    }
+    await new Promise((r) => setTimeout(r, DRIVE_ESPERA_MS * 2 ** (vez - 1)));
+  }
+}
+
 async function listDriveChildren(
   accessToken: string,
   query: string,
@@ -292,10 +319,9 @@ async function listDriveChildren(
     });
     if (pageToken) qs.set('pageToken', pageToken);
 
-    const res = await fetchWithTimeout(
+    const res = await pedirAoDrive(
       `https://www.googleapis.com/drive/v3/files?${qs.toString()}`,
-      { headers },
-      GOOGLE_API_TIMEOUT_MS
+      headers
     );
     if (!res.ok) {
       throw new Error(`DRIVE_API_HTTP_${res.status}`);
@@ -317,8 +343,8 @@ async function listDriveChildren(
 async function fetchDriveEtapasNative(
   accessToken: string,
   rootFolderId: string
-): Promise<AppsScriptDriveEtapaRow[]> {
-  if (!rootFolderId) return [];
+): Promise<{ etapas: AppsScriptDriveEtapaRow[]; naoLidas: number }> {
+  if (!rootFolderId) return { etapas: [], naoLidas: 0 };
   const safeRoot = rootFolderId.replace(/'/g, "\\'");
 
   // 1. Stage folders directly under "Clientes Tráfego Pago"
@@ -327,7 +353,7 @@ async function fetchDriveEtapasNative(
     `'${safeRoot}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`,
     'id,name,webViewLink'
   );
-  if (stageFolders.length === 0) return [];
+  if (stageFolders.length === 0) return { etapas: [], naoLidas: 0 };
 
   // 2. Client folders inside each stage folder (parallel bounded)
   const clientFoldersWithStage: Array<{
@@ -355,55 +381,62 @@ async function fetchDriveEtapasNative(
     })
   );
 
-  // 3. Files inside each client folder (parallel worker pool)
-  const etapasOut: AppsScriptDriveEtapaRow[] = new Array(
-    clientFoldersWithStage.length
-  );
-  let cursor = 0;
-  const workerCount = Math.min(
-    DRIVE_FILES_CONCURRENCY,
-    Math.max(1, clientFoldersWithStage.length)
-  );
-
-  const runWorker = async () => {
-    while (cursor < clientFoldersWithStage.length) {
-      const idx = cursor++;
-      const entry = clientFoldersWithStage[idx];
-      const safeClientId = String(entry.folder.id ?? '').replace(/'/g, "\\'");
-      let files: DriveApiFileEntry[] = [];
-      try {
-        files = await listDriveChildren(
-          accessToken,
-          `'${safeClientId}' in parents and mimeType!='application/vnd.google-apps.folder' and trashed=false`,
-          'id,name,mimeType,webViewLink,modifiedTime'
-        );
-      } catch {
-        files = [];
+  // 3. Arquivos das pastas de cliente, em lotes. O lote que falha é dividido até
+  // isolar a pasta com problema, e ela conta como não lida: nunca como vazia.
+  const arquivosPorPasta = new Map<string, DriveApiFileEntry[]>();
+  const limite = Date.now() + DRIVE_LIMITE_MS;
+  const lerLote = async (ids: string[]): Promise<void> => {
+    if (Date.now() > limite) return;
+    try {
+      const pastas = ids.map((id) => `'${id.replace(/'/g, "\\'")}' in parents`).join(' or ');
+      const files = await listDriveChildren(
+        accessToken,
+        `(${pastas}) and mimeType!='application/vnd.google-apps.folder' and trashed=false`,
+        'id,name,mimeType,webViewLink,modifiedTime,parents'
+      );
+      const lidos = new Map<string, DriveApiFileEntry[]>(ids.map((id) => [id, []]));
+      for (const f of files) {
+        const donas = ids.length === 1 ? ids : ids.filter((id) => f.parents?.includes(id));
+        if (donas.length === 0) throw new Error('DRIVE_ARQUIVO_SEM_PASTA');
+        for (const id of donas) lidos.get(id)!.push(f);
       }
-
-      etapasOut[idx] = {
-        etapa: entry.etapa,
-        nomePasta: String(entry.folder.name ?? '').trim(),
-        urlPasta:
-          String(entry.folder.webViewLink ?? '').trim() ||
-          `https://drive.google.com/drive/folders/${entry.folder.id}`,
-        arquivos: files
-          .filter((f) => Boolean(f.id && f.name))
-          .map((f) => ({
-            id: String(f.id),
-            nome: String(f.name),
-            mimeType: String(f.mimeType ?? 'application/octet-stream'),
-            url:
-              String(f.webViewLink ?? '').trim() ||
-              `https://drive.google.com/file/d/${f.id}/view`,
-            atualizadoEm: f.modifiedTime ? String(f.modifiedTime) : undefined,
-          })),
-      };
+      for (const [id, lista] of lidos) arquivosPorPasta.set(id, lista);
+    } catch {
+      if (ids.length === 1) return;
+      const meio = Math.ceil(ids.length / 2);
+      await lerLote(ids.slice(0, meio));
+      await lerLote(ids.slice(meio));
     }
   };
 
-  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
-  return etapasOut.filter(Boolean);
+  const ids = [...new Set(clientFoldersWithStage.map((c) => String(c.folder.id)))];
+  const lotes: string[][] = [];
+  for (let i = 0; i < ids.length; i += DRIVE_PASTAS_POR_LOTE) lotes.push(ids.slice(i, i + DRIVE_PASTAS_POR_LOTE));
+  await Promise.all(
+    Array.from({ length: DRIVE_FILES_CONCURRENCY }, async () => {
+      for (let lote = lotes.shift(); lote; lote = lotes.shift()) await lerLote(lote);
+    })
+  );
+
+  const etapas = clientFoldersWithStage.map(({ etapa, folder }) => ({
+    etapa,
+    nomePasta: String(folder.name ?? '').trim(),
+    urlPasta:
+      String(folder.webViewLink ?? '').trim() ||
+      `https://drive.google.com/drive/folders/${folder.id}`,
+    arquivos: (arquivosPorPasta.get(String(folder.id)) ?? [])
+      .filter((f) => Boolean(f.id && f.name))
+      .map((f) => ({
+        id: String(f.id),
+        nome: String(f.name),
+        mimeType: String(f.mimeType ?? 'application/octet-stream'),
+        url:
+          String(f.webViewLink ?? '').trim() ||
+          `https://drive.google.com/file/d/${f.id}/view`,
+        atualizadoEm: f.modifiedTime ? String(f.modifiedTime) : undefined,
+      })),
+  }));
+  return { etapas, naoLidas: ids.length - arquivosPorPasta.size };
 }
 
 export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
@@ -449,12 +482,18 @@ export async function fetchWorkspaceFromGoogleCloudAPIs(options: {
   };
   if (options.driveRootFolderId) {
     try {
-      driveEtapas = await fetchDriveEtapasNative(
+      const drive = await fetchDriveEtapasNative(
         token,
         options.driveRootFolderId
       );
+      driveEtapas = drive.etapas;
       driveLeitura =
-        driveEtapas.length > 0
+        drive.naoLidas > 0
+          ? {
+              status: 'falhou',
+              motivo: `${drive.naoLidas} de ${driveEtapas.length} pastas de clientes não responderam no Google Drive. A lista de arquivos está incompleta.`,
+            }
+          : driveEtapas.length > 0
           ? { status: 'lido' }
           : {
               status: 'falhou',
