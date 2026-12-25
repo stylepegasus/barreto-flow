@@ -106,7 +106,7 @@ export class Rotina {
         return `${r.parados} caso(s) parado(s), ${r.avisos} aviso(s)`;
       }, true);
 
-      if (fluxo.pastas) {
+      if (fluxo.leitor) {
         await fazer('pastas', async () => {
           try {
             const v = await fluxo.verificarPastas();

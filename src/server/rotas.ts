@@ -26,8 +26,9 @@ import {
   type Usuario,
 } from '../flow/dominio.ts';
 import { indicadoresSemanais } from '../flow/indicadores.ts';
-import type { RespostaPainel, TarefaNaTela } from '../flow/contrato.ts';
+import type { ContratoAssinado, RespostaContratos, RespostaPainel, TarefaNaTela } from '../flow/contrato.ts';
 import type { Processo, RespostaProcessos } from '../flow/processos.ts';
+import type { LeitorDeContratos } from './contratos.ts';
 import { ErroFluxo, type Fluxo } from './fluxo.ts';
 import type { Rotina } from './rotina.ts';
 
@@ -39,6 +40,8 @@ export interface OpcoesRotas {
   permissoes?: (u: Usuario) => Permissao[];
   /** Planilha de processos, para trazer o acervo ao painel. */
   processos?: () => Promise<RespostaProcessos>;
+  /** Contratos assinados no ZapSign, para abrir caso. */
+  contratos?: LeitorDeContratos;
   honorariosParaMigracao?: () => Promise<{ nome: string; processo?: string; telefone?: string }[]>;
   log?: (nivel: 'INFO' | 'WARNING' | 'ERROR', msg: string, extra?: Record<string, unknown>) => void;
 }
@@ -66,6 +69,9 @@ export function filaDeApoio(u: Usuario, casos: Caso[], cfg: Configuracao, hoje: 
   }
   return saida;
 }
+
+/** Espera máxima pela planilha de honorários ao ler as pastas. */
+const ESPERA_HONORARIOS_MS = 20_000;
 
 export function criarRotas(op: OpcoesRotas): express.Router {
   const { fluxo, rotina } = op;
@@ -165,7 +171,11 @@ export function criarRotas(op: OpcoesRotas): express.Router {
         publicacoes: verPub ? listas.publicacoes : [],
         avisos: avisos.filter((a) => !a.lido).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm)).slice(0, 50),
         apoio: ocupado || verTudo ? [] : filaDeApoio(u, listas.casos, cfg, hoje),
-        drive: { ligado: fluxo.pastas !== null, raizId: verTudo ? fluxo.pastas?.raizId ?? null : null },
+        drive: {
+          ligado: fluxo.pastas !== null,
+          leitura: fluxo.pastas === null && fluxo.leitor !== null,
+          raizId: verTudo ? fluxo.leitor?.raizId ?? null : null,
+        },
         verificacao: verTudo ? await fluxo.ultimaVerificacao() : null,
         busca: verPub ? { ligada: rotina.fonte !== null, ...(await rotina.situacaoBusca()) } : null,
         claude: { configurado: rotina.classificar !== null },
@@ -216,7 +226,41 @@ export function criarRotas(op: OpcoesRotas): express.Router {
 
   // -------------------------------------------------------------------- Casos
 
-  r.post('/casos', rota((req, res) => fluxo.criarCaso(ator(res), corpo(req)).then((caso) => ({ caso }))));
+  const lerContratos = async () => {
+    if (!op.contratos) return { configurado: false, contratos: [] };
+    return op.contratos().catch((e: unknown) => {
+      throw new ErroFluxo(502, e instanceof Error ? e.message : 'O ZapSign não respondeu.', 'zapsign');
+    });
+  };
+  const acharContrato = async (token: unknown): Promise<ContratoAssinado> => {
+    const c = (await lerContratos()).contratos.find((x) => x.token === token);
+    if (!c) throw new ErroFluxo(409, 'Não achei este contrato assinado no ZapSign. Atualize a lista.', 'zapsign');
+    return c;
+  };
+
+  r.get(
+    '/contratos',
+    exigir('criarCaso'),
+    rota(async (_req, res): Promise<RespostaContratos> => {
+      const { configurado, contratos } = await lerContratos();
+      return { configurado, contratos: await fluxo.contratosParaAbrir(ator(res), contratos) };
+    })
+  );
+  r.post(
+    '/contratos/dispensar',
+    exigir('criarCaso'),
+    rota(async (req, res) => fluxo.dispensarContrato(ator(res), await acharContrato(corpo(req).token)))
+  );
+  r.post(
+    '/casos',
+    exigir('criarCaso'),
+    rota(async (req, res) => {
+      const b = corpo(req);
+      // A tela manda só o código: a data da assinatura vem do ZapSign, lido aqui.
+      const contrato = b.contratoToken ? await acharContrato(b.contratoToken) : null;
+      return { caso: await fluxo.criarCaso(ator(res), b, contrato) };
+    })
+  );
 
   const acaoCaso = (nome: string, fn: (id: string, u: Usuario, b: Corpo & { versao: number }) => Promise<unknown>) =>
     r.post(
@@ -314,8 +358,8 @@ export function criarRotas(op: OpcoesRotas): express.Router {
       '/drive/estrutura',
       exigir('configurar'),
       rota(async () => {
-        if (!fluxo.pastas) throw new ErroFluxo(409, 'O Drive ainda não está conectado ao painel.');
-        const pastas = fluxo.pastas;
+        const pastas = executar ? fluxo.pastas : fluxo.leitor;
+        if (!pastas) throw new ErroFluxo(409, fluxo.leitor ? 'O painel só lê o Drive. Faça os ajustes direto nas pastas.' : 'O Drive ainda não está conectado ao painel.');
         const cfg = await fluxo.config();
         return { plano: await drive(() => pastas.prepararEstrutura(cfg.pastas, executar)), executado: executar };
       })
@@ -327,10 +371,15 @@ export function criarRotas(op: OpcoesRotas): express.Router {
     rota(async (_req, res) => {
       let honorarios: { nome: string; processo?: string; telefone?: string }[] = [];
       let aviso: string | null = null;
+      // A planilha de honorários só completa número e telefone: não pode prender a leitura das pastas.
+      let relogio: NodeJS.Timeout | undefined;
+      const limite = new Promise<never>((_, falhar) => (relogio = setTimeout(() => falhar(new Error('demorou')), ESPERA_HONORARIOS_MS)));
       try {
-        honorarios = (await op.honorariosParaMigracao?.()) ?? [];
+        honorarios = (await Promise.race([op.honorariosParaMigracao?.() ?? [], limite])) ?? [];
       } catch {
-        aviso = 'A planilha de honorários não respondeu. A lista está sem o cruzamento de número de processo e telefone.';
+        aviso = 'A planilha de honorários ainda não respondeu. A lista está sem número de processo e telefone. Leia de novo em um minuto.';
+      } finally {
+        clearTimeout(relogio);
       }
       return { linhas: await drive(() => fluxo.simularMigracao(ator(res), honorarios)), aviso };
     })

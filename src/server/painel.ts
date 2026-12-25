@@ -4,7 +4,7 @@ import { OAuth2Client } from 'google-auth-library';
 import { lerTeamEmails } from './acesso.ts';
 import { ambienteDeTeste } from './ambiente.ts';
 import { ArmazemFirestore, ArmazemMemoria, type Armazem } from './armazem.ts';
-import { ApiDriveFalsa, ApiDriveGoogle, GerenteDePastas, criarObtentorDeToken } from './drive.ts';
+import { ApiDriveFalsa, ApiDriveGoogle, ApiDriveSoLeitura, ErroDrive, GerenteDePastas, criarObtentorDeToken } from './drive.ts';
 import { Fluxo } from './fluxo.ts';
 import { criarClassificador, criarFonteDJEN } from './publicacoes.ts';
 import { Rotina, criarEnvioGmail } from './rotina.ts';
@@ -29,6 +29,8 @@ export async function criarPainel(op: {
   env?: Env;
   projectId: string;
   log?: Log;
+  /** Chave só de leitura do Google, a mesma que já lê a planilha e o Drive para Honorários. */
+  tokenDeLeitura?: () => Promise<string | null>;
   /** Só nos testes automáticos: troca o banco. */
   db?: Armazem;
   atrasados?: () => Promise<{ clienteId: string; cliente: string; resumo: string }[]>;
@@ -41,6 +43,7 @@ export async function criarPainel(op: {
 
   let db: Armazem;
   let pastas: GerenteDePastas | null = null;
+  let leitura: GerenteDePastas | null = null;
   if (demo) {
     db = new ArmazemMemoria();
     const api = new ApiDriveFalsa();
@@ -54,9 +57,20 @@ export async function criarPainel(op: {
     if (env.FLOW_DRIVE_ENABLED === 'true' && raiz) {
       pastas = new GerenteDePastas(new ApiDriveGoogle(criarObtentorDeToken(env)), raiz);
     }
+    // Sem a mudança de pastas ligada, o painel lê as pastas atuais: mostra e aponta, não mexe.
+    const raizLida = env.GOOGLE_DRIVE_ROOT_FOLDER_ID?.trim();
+    const { tokenDeLeitura } = op;
+    if (!pastas && !teste && raizLida && tokenDeLeitura) {
+      const token = async () => {
+        const t = await tokenDeLeitura();
+        if (!t) throw new ErroDrive('O servidor está sem credencial para ler o Drive.');
+        return t;
+      };
+      leitura = new GerenteDePastas(new ApiDriveSoLeitura(new ApiDriveGoogle(token)), raizLida);
+    }
   }
 
-  const fluxo = new Fluxo({ db, pastas, log: op.log });
+  const fluxo = new Fluxo({ db, pastas, leitura, log: op.log });
   const rotina = new Rotina({
     fluxo,
     fonte: demo ? null : criarFonteDJEN(env),

@@ -27,11 +27,13 @@ const HonorariosApp = lazy(() => import('./components/HonorariosApp'));
 
 const INATIVIDADE_MS = 2 * 60 * 60_000;
 const DESFAZER_MS = 15_000;
+/** Aviso que pede uma ação fora do app fica mais tempo na tela. */
+const AVISO_COM_ACAO_MS = 45_000;
 const CHAVE_TEMA = 'flow_tema';
 const CHAVE_USO = 'barreto_ultimo_uso';
 
 type Estado = 'checking' | 'unauthenticated' | 'unauthorized' | 'authorized';
-interface Toast { texto: string; erro?: boolean; desfazer?: string }
+interface Toast { texto: string; erro?: boolean; desfazer?: string; demora?: boolean }
 
 const HONORARIOS: { id: `h-${ActiveTab}`; nome: string }[] = [
   { id: 'h-dashboard', nome: 'Resumo' },
@@ -218,7 +220,7 @@ function Dentro({ sessao, sair, tela, irPara, tema, trocarTema, menu, setMenu }:
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.erro ? 12_000 : DESFAZER_MS);
+    const t = setTimeout(() => setToast(null), toast.erro ? 12_000 : toast.demora ? AVISO_COM_ACAO_MS : DESFAZER_MS);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -247,8 +249,11 @@ function Dentro({ sessao, sair, tela, irPara, tema, trocarTema, menu, setMenu }:
           comQuem && r.desfazivel ? `Agora está com ${comQuem}` : '',
           r.pastaPara ? `Pasta em ${r.pastaPara}` : '',
         ].filter(Boolean).join('. ');
-        const texto = op?.ok ?? [r.texto ?? 'Feito', destino].filter(Boolean).join('. ');
-        setToast({ texto, desfazer: r.desfazivel && r.caso ? r.caso.id : undefined });
+        const texto = [
+          (op?.ok ?? [r.texto ?? 'Feito', destino].filter(Boolean).join('. ')).replace(/\.$/, ''),
+          r.moverPara ? `Leve a pasta para “${r.moverPara}” no Drive` : '',
+        ].filter(Boolean).join('. ');
+        setToast({ texto: `${texto}.`, desfazer: r.desfazivel && r.caso ? r.caso.id : undefined, demora: Boolean(r.moverPara) });
         await recarregar();
         return true;
       } catch (e) {

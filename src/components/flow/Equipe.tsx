@@ -83,7 +83,12 @@ export function Equipe() {
           </div>
         </div>
         <div className="mt-6 border-t border-ink/10 pt-5">
-          <Subtitulo nota="Ao salvar, a pasta muda de nome também no Drive." dica="O painel só renomeia a pasta da etapa. Os arquivos ficam onde estão e nada é apagado.">Nomes das pastas</Subtitulo>
+          <Subtitulo
+            nota={p.drive.ligado ? 'Ao salvar, a pasta muda de nome também no Drive.' : 'Vale só no painel. No Drive, renomeie à mão.'}
+            dica={p.drive.ligado ? 'O painel só renomeia a pasta da etapa. Os arquivos ficam onde estão e nada é apagado.' : 'O painel lê o Drive e não muda nada nele.'}
+          >
+            Nomes das pastas
+          </Subtitulo>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             {ETAPAS.map((e) => (
               <Campo key={e.id} rotulo={e.nome}>

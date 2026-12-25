@@ -11,12 +11,14 @@ import {
   etapasParaDevolver,
   formatarProcesso,
   itensObrigatorios,
+  proximaEtapa,
   urgenteAgora,
   type Caso,
   type EtapaId,
   type EtapaTrabalho,
 } from '../../flow/dominio';
-import { NovoCaso } from './Caso';
+import { LigarPasta, NovoCaso } from './Caso';
+import { ContratosAssinados } from './Contratos';
 import {
   Alerta, Botao, Campo, Cartao, Etiqueta, LinkBotao, Marcar, NomeEtapa, Prazo, Subtitulo, Titulo, Vazio,
   dataBR, linkPasta, linkWhats, plural, usarPainel,
@@ -46,12 +48,14 @@ export function MinhasTarefas({ irPara }: { irPara: (tela: string) => void }) {
     <>
       <Titulo
         sub={partes ? `${partes} com você${atrasados ? `, ${atrasados} em atraso` : ''}.` : undefined}
-        dica="Urgentes primeiro; depois, os mais antigos. Ao concluir, o caso e a pasta seguem para a próxima pessoa."
+        dica={`Urgentes primeiro; depois, os mais antigos. Ao concluir, o caso ${p.drive.leitura ? 'segue para a próxima pessoa. A pasta, você leva no Drive.' : 'e a pasta seguem para a próxima pessoa.'}`}
         acao={pode('criarCaso') && <Botao variante="ouro" onClick={() => setNovo(true)}><Plus className="h-4 w-4" /> Novo caso</Botao>}
       >
         Minhas tarefas
       </Titulo>
       {novo && <NovoCaso onFechar={() => setNovo(false)} />}
+
+      {pode('criarCaso') && <ContratosAssinados />}
 
       {pode('distribuir') && p.publicacoes.length > 0 && (
         <div className="mb-5">
@@ -65,7 +69,10 @@ export function MinhasTarefas({ irPara }: { irPara: (tela: string) => void }) {
       )}
 
       {itens.length === 0 ? (
-        <Vazio>Nada pendente com você.</Vazio>
+        <Vazio>
+          Nada pendente com você.
+          {deOndeVem(p.config.responsaveis, eu, nome, p.equipe.find((u) => u.perfil === 'gestor')?.nome).map((x) => <span key={x} className="mt-1 block">{x}</span>)}
+        </Vazio>
       ) : (
         <div className="grid items-start gap-5 xl:grid-cols-2">{itens.map((i) => <React.Fragment key={i.id}>{i.no}</React.Fragment>)}</div>
       )}
@@ -97,10 +104,24 @@ export function MinhasTarefas({ irPara }: { irPara: (tela: string) => void }) {
   );
 }
 
+/** Tela vazia diz de onde o trabalho vai chegar. */
+function deOndeVem(r: Record<EtapaTrabalho, string>, eu: string, nome: (id: string) => string, gestor = 'o gestor'): string[] {
+  const textos: Record<EtapaTrabalho, string> = {
+    contrato: 'O contrato assinado no ZapSign aparece aqui.',
+    minuta: `O caso chega quando ${nome(r.contrato)} conclui o contrato.`,
+    execucao: `A execução chega quando ${nome(r.contrato)} conclui o contrato ou alguém da gestão abre a de um processo ativo.`,
+    correcao: `A peça chega quando ${nome(r.minuta)} ou ${nome(r.execucao)} conclui.`,
+    protocolo: `O caso chega quando ${nome(r.correcao)} conclui a correção.`,
+    emenda: `A emenda chega quando ${gestor} distribui a publicação.`,
+  };
+  return (Object.keys(textos) as EtapaTrabalho[]).filter((e) => r[e] === eu).map((e) => textos[e]);
+}
+
 function CartaoCaso({ caso }: { caso: Caso }) {
-  const { p, agir, abrirCaso, nome } = usarPainel();
+  const { p, pode, agir, abrirCaso, nome } = usarPainel();
   // As marcações valem para esta passagem: se o caso voltar, começam do zero.
-  const [marcados, setMarcados] = useState<string[]>([]);
+  const assinado = caso.etapa === 'contrato' ? caso.contratoAssinadoEm : null;
+  const [marcados, setMarcados] = useState<string[]>(assinado ? ['contrato_assinado'] : []);
   const [tipo, setTipo] = useState<string>(caso.etapa === 'contrato' && caso.tipo === 'execucao' ? 'execucao' : '');
   const [rito, setRito] = useState<string>(caso.rito ?? '');
   const [numero, setNumero] = useState('');
@@ -123,6 +144,10 @@ function CartaoCaso({ caso }: { caso: Caso }) {
     (caso.etapa === 'execucao' && !rito) ||
     (prepara && !assina) ||
     (protocolo && !prepara && !formatarProcesso(numero));
+
+  // Só depois de escolher o tipo dá para dizer quem recebe o contrato.
+  const destino = prepara || (caso.etapa === 'contrato' && !tipo) ? null : proximaEtapa({ etapa: caso.etapa, tipo: caso.etapa === 'contrato' ? (tipo as Caso['tipo']) : caso.tipo });
+  const quemRecebe = destino && p.config.responsaveis[destino as EtapaTrabalho];
 
   const espera = diasUteisEntre(caso.pausadoEm ?? p.hoje, p.hoje, p.config.feriados);
   // Vale também com o caso pausado: a urgência encurta a espera pelo cliente.
@@ -172,12 +197,15 @@ function CartaoCaso({ caso }: { caso: Caso }) {
             {itens.map((i) => (
               <div key={i.id} className="flex items-center gap-2">
                 <Marcar marcado={marcados.includes(i.id)} onChange={(v) => setMarcados((m) => (v ? [...m, i.id] : m.filter((x) => x !== i.id)))}>
-                  {i.texto}
+                  {i.texto}{i.id === 'contrato_assinado' && assinado ? `, em ${dataBR(assinado)}` : ''}
                 </Marcar>
                 {i.id === 'numerados' && <Dica sobre="ordem dos documentos" texto="Ordem: 1. inicial; 2. procuração; 3. hipossuficiência; 4. residência; do 5 em diante, os demais." />}
               </div>
             ))}
           </div>
+
+          {caso.etapa === 'contrato' && pode('honorarios') && <p className="mt-2 text-sm text-ink/65">Cadastre também na planilha de honorários.</p>}
+          {caso.etapa === 'contrato' && p.drive.leitura && !caso.pastaDriveId && <div className="mt-3"><LigarPasta casoId={caso.id} /></div>}
 
           {caso.etapa === 'contrato' && (
             <fieldset className="mt-3">
@@ -224,6 +252,7 @@ function CartaoCaso({ caso }: { caso: Caso }) {
             <Botao aria-expanded={aberto === 'documentos'} onClick={() => setAberto(aberto === 'documentos' ? null : 'documentos')}>Faltam documentos</Botao>
             {caso.pastaDriveId && <LinkBotao href={linkPasta(caso.pastaDriveId)}><FolderOpen className="h-4 w-4" /> Pasta</LinkBotao>}
           </div>
+          {destino && <p className="mt-3 text-sm text-ink/65">Depois: {etapa(destino).nome}{quemRecebe ? `, com ${nome(quemRecebe)}` : ''}.</p>}
 
           {aberto && (
             <div className="mt-4 space-y-3 rounded-xl border border-ink/15 p-4">

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FolderOpen, MessageCircle } from 'lucide-react';
+import type { ContratoNaFila } from '../../flow/contrato';
 import { NOME_TAREFA, etapa, urgenteAgora, type EtapaTrabalho, type RegistroHistorico } from '../../flow/dominio';
 import { api } from '../../services/painelApi';
 import {
@@ -7,15 +8,22 @@ import {
 } from './ui';
 import { ListaHistorico } from './Historico';
 
-export function NovoCaso({ onFechar }: { onFechar: () => void }) {
+export function NovoCaso({ onFechar, contrato, onAberto }: {
+  onFechar: () => void;
+  /** Contrato assinado que dá origem ao caso. */
+  contrato?: ContratoNaFila;
+  onAberto?: () => void;
+}) {
   const { p, agir, nome } = usarPainel();
   // A mesma chave em todos os envios desta janela impede caso e pasta em dobro.
   const chave = useRef(crypto.randomUUID()).current;
-  const [f, setF] = useState({ cliente: '', telefone: '', assunto: 'Alimentos', tipo: 'acao_nova', urgente: false, notas: '', pastaDriveId: '' });
+  const [f, setF] = useState({ cliente: contrato?.cliente ?? '', telefone: contrato?.telefone ?? '', assunto: 'Alimentos', tipo: 'acao_nova', urgente: false, notas: '', pastaDriveId: '' });
   const mudar = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   return (
     <Janela titulo="Novo caso" onFechar={onFechar}>
-      <p className="mb-4 text-sm text-ink/70">Começa em Contrato, com {nome(p.config.responsaveis.contrato)}.</p>
+      <p className="mb-4 text-sm text-ink/70">
+        {contrato && `Contrato assinado em ${dataBR(contrato.assinadoEm)}. `}Começa em Contrato, com {nome(p.config.responsaveis.contrato)}.
+      </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <Campo rotulo="Nome do cliente" ajuda="Só o nome. Avisos como “falta CPF” vão nas anotações."><input className="campo" value={f.cliente} onChange={mudar('cliente')} maxLength={160} /></Campo>
@@ -28,8 +36,8 @@ export function NovoCaso({ onFechar }: { onFechar: () => void }) {
             <option value="execucao">Cumprimento de sentença</option>
           </select>
         </Campo>
-        {p.drive.ligado && (
-          <Campo rotulo="Link da pasta, se já existir" ajuda="Em branco, o painel cria a pasta."><input className="campo" value={f.pastaDriveId} onChange={mudar('pastaDriveId')} /></Campo>
+        {(p.drive.ligado || p.drive.leitura) && (
+          <Campo rotulo="Link da pasta, se já existir" ajuda={p.drive.ligado ? 'Em branco, o painel cria a pasta.' : 'Pode ligar depois, no cartão do caso.'}><input className="campo" value={f.pastaDriveId} onChange={mudar('pastaDriveId')} /></Campo>
         )}
         <div className="sm:col-span-2"><Campo rotulo="Anotações"><textarea className="campo" rows={3} value={f.notas} onChange={mudar('notas')} /></Campo></div>
       </div>
@@ -37,7 +45,10 @@ export function NovoCaso({ onFechar }: { onFechar: () => void }) {
       <div className="mt-4 flex gap-2">
         <Botao variante="ouro" disabled={f.cliente.trim().length < 3}
           onClick={async () => {
-            if (await agir('/casos', { ...f, chave }, { ok: `Caso aberto: ${f.cliente}. Está em Contrato.` })) onFechar();
+            if (await agir('/casos', { ...f, chave, ...(contrato ? { contratoToken: contrato.token } : {}) }, { ok: `Caso aberto: ${f.cliente}. Está em Contrato.` })) {
+              onAberto?.();
+              onFechar();
+            }
           }}>Abrir caso</Botao>
         <Botao onClick={onFechar}>Cancelar</Botao>
       </div>
@@ -45,13 +56,31 @@ export function NovoCaso({ onFechar }: { onFechar: () => void }) {
   );
 }
 
+/** Liga a pasta do Drive ao caso que ainda não tem. */
+export function LigarPasta({ casoId }: { casoId: string }) {
+  const { p, agir, avisar } = usarPainel();
+  const [pasta, setPasta] = useState('');
+  const semLink = p.drive.ligado ? 'Criar pasta' : 'Achar pelo nome';
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <div className="min-w-48 flex-1">
+        <Campo rotulo="Link da pasta no Drive">
+          <input className="campo" value={pasta} onChange={(e) => setPasta(e.target.value)} />
+        </Campo>
+      </div>
+      <Botao onClick={() => (pasta && !/folders\/|^[\w-]{10,}$/.test(pasta) ? avisar('O link não é de uma pasta do Drive.', 'erro') : agir(`/casos/${encodeURIComponent(casoId)}/pasta`, { pasta }, { ok: 'Pasta ligada ao caso.' }))}>
+        {pasta ? 'Ligar pasta' : semLink}
+      </Botao>
+    </div>
+  );
+}
+
 export function FichaCaso({ id, onFechar }: { id: string; onFechar: () => void }) {
-  const { p, agir, nome, pode, avisar } = usarPainel();
+  const { p, agir, nome, pode } = usarPainel();
   const caso = p.casos.find((c) => c.id === id);
   const [hist, setHist] = useState<RegistroHistorico[] | null>(null);
   const [erroHist, setErroHist] = useState('');
   const [f, setF] = useState<Record<string, string> | null>(null);
-  const [pasta, setPasta] = useState('');
   const versao = caso?.versao;
 
   useEffect(() => {
@@ -79,6 +108,7 @@ export function FichaCaso({ id, onFechar }: { id: string; onFechar: () => void }
     ['Processo', caso.numeroProcesso ?? 'Ainda sem número'],
     ['Telefone', caso.telefone || 'Não informado'],
     ...(p.drive.ligado ? [['Pasta no Drive', caso.pastaDriveId ? p.config.pastas[caso.etapa] : 'Sem pasta'] as [string, string]] : []),
+    ...(caso.contratoAssinadoEm ? [['Contrato assinado', dataBR(caso.contratoAssinadoEm)] as [string, string]] : []),
     ['Tipo', caso.tipo === 'execucao' ? `Cumprimento de sentença${caso.rito ? ` (${caso.rito === 'prisao' ? 'prisão' : 'penhora'})` : ''}` : 'Ação nova'],
     ...(caso.processoOrigem || origem ? [['Origem', caso.processoOrigem ?? origem!.cliente] as [string, string]] : []),
     ...(ligadas.length ? [['Execuções ligadas', ligadas.map((l) => etapa(l.etapa).nome).join(', ')] as [string, string]] : []),
@@ -128,13 +158,8 @@ export function FichaCaso({ id, onFechar }: { id: string; onFechar: () => void }
         </div>
       )}
 
-      {p.drive.ligado && pode('configurar') && !caso.pastaDriveId && (
-        <div className="mt-5 space-y-3 rounded-xl border border-ink/15 p-4">
-          <Campo rotulo="Vincular pasta do Drive" ajuda="Cole o link. Em branco, o painel cria uma pasta nova."><input className="campo" value={pasta} onChange={(e) => setPasta(e.target.value)} /></Campo>
-          <Botao onClick={() => (pasta && !/folders\/|^[\w-]{10,}$/.test(pasta) ? avisar('O link não é de uma pasta do Drive.', 'erro') : agir(url('pasta'), { pasta }, { ok: 'Pasta vinculada.' }))}>
-            {pasta ? 'Vincular' : 'Criar pasta'}
-          </Botao>
-        </div>
+      {(p.drive.ligado || p.drive.leitura) && pode('criarCaso') && !caso.pastaDriveId && (
+        <div className="mt-5 rounded-xl border border-ink/15 p-4"><LigarPasta casoId={id} /></div>
       )}
 
       {tarefas.length > 0 && (

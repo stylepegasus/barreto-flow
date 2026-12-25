@@ -54,6 +54,7 @@ import { computeInstallmentStatus, dataDeCobranca, getTodayISO } from './src/uti
 import { normalizeText } from './src/utils/sheetArchitecture.ts';
 import { permissoesDaPessoa, type Permissao, type Usuario } from './src/flow/dominio.ts';
 import { criarVerificadorDeAcesso, lerTeamEmails, situacaoDasListas } from './src/server/acesso.ts';
+import { contratosDoZapSign, type LeitorDeContratos } from './src/server/contratos.ts';
 import { chamadaDoAgendador, criarPainel } from './src/server/painel.ts';
 import { criarRotas } from './src/server/rotas.ts';
 import { criarLeitorDeProcessos, ErroProcessos } from './src/server/processos.ts';
@@ -315,6 +316,101 @@ async function enrichZapSignDocsWithSigners(
   return docs.filter(
     (doc) => !isExcludedZapSignFolder(doc.folderPath, doc.folderName)
   );
+}
+
+class ErroZapSign extends Error {
+  readonly status: number;
+  constructor(status: number, mensagem: string) {
+    super(mensagem);
+    this.status = status;
+  }
+}
+
+const tokenDoZapSign = (): string | null => {
+  const token = process.env.ZAPSIGN_API_TOKEN?.trim();
+  return token && token !== 'MY_ZAPSIGN_API_TOKEN' ? token : null;
+};
+
+let leituraZapSign: Promise<ZapSignSignedDoc[]> | null = null;
+
+/** Contratos assinados, para Honorários e para o painel. Pedidos simultâneos dividem a mesma leitura. */
+async function lerContratosAssinados(
+  token: string,
+  forcar = false
+): Promise<{ docs: ZapSignSignedDoc[]; doCache: boolean }> {
+  if (
+    !forcar &&
+    zapsignSignedListCache &&
+    Date.now() - zapsignSignedListCache.cachedAt <= ZAPSIGN_LIST_CACHE_TTL_MS
+  ) {
+    return { docs: zapsignSignedListCache.docs, doCache: true };
+  }
+  leituraZapSign ??= buscarContratosAssinados(token).finally(() => {
+    leituraZapSign = null;
+  });
+  return { docs: await leituraZapSign, doCache: false };
+}
+
+async function buscarContratosAssinados(token: string): Promise<ZapSignSignedDoc[]> {
+  const signedDocs: ZapSignSignedDoc[] = [];
+  let nextUrl: string | null = 'https://api.zapsign.com.br/api/v1/docs/';
+  let pageCount = 0;
+
+  while (nextUrl && pageCount < 10) {
+    pageCount += 1;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ZAPSIGN_FETCH_TIMEOUT_MS);
+    let zapRes: Response;
+    try {
+      zapRes = await fetch(nextUrl, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!zapRes.ok) {
+      const { status } = zapRes;
+      throw status === 401 || status === 403
+        ? new ErroZapSign(status, 'Token da API ZapSign inválido ou sem permissão de leitura.')
+        : new ErroZapSign(502, `Erro ao consultar a API do ZapSign (HTTP ${status}).`);
+    }
+
+    const payload = (await zapRes.json()) as
+      | {
+          next?: string | null;
+          results?: Array<Record<string, unknown>>;
+        }
+      | Array<Record<string, unknown>>;
+
+    const rawItems = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload.results)
+        ? payload.results
+        : [];
+
+    signedDocs.push(
+      ...normalizeZapSignDocsPayload(rawItems).filter(
+        (doc) => !isExcludedZapSignFolder(doc.folderPath, doc.folderName)
+      )
+    );
+
+    nextUrl =
+      !Array.isArray(payload) &&
+      typeof payload.next === 'string' &&
+      payload.next.startsWith('https://api.zapsign.com.br/')
+        ? payload.next
+        : null;
+  }
+
+  const docs = await enrichZapSignDocsWithSigners(signedDocs, token);
+  zapsignSignedListCache = { docs, cachedAt: Date.now() };
+  return docs;
 }
 
 interface ServerWorkspaceCacheEntry {
@@ -985,6 +1081,7 @@ const painel = await criarPainel({
   projectId: FIREBASE_PROJECT_ID,
   atrasados: listarAtrasados,
   conferencias: listarConferencias,
+  tokenDeLeitura: () => getGoogleCloudWorkspaceAccessToken(),
   log: (nivel, msg, extra) => logCloudEvent(nivel, 'Painel', msg, extra),
 });
 const equipe = lerTeamEmails(process.env.TEAM_EMAILS);
@@ -998,6 +1095,20 @@ const verificarPeloCadastro = criarVerificadorDeAcesso({
   demo: painel?.demo ?? false,
   equipe,
 });
+
+/** Contratos assinados que ainda não viraram caso. No teste e na demonstração, só fictícios. */
+const lerContratosDoPainel: LeitorDeContratos =
+  painel?.demo || painel?.teste
+    ? (await import('./src/server/demo.ts')).leitorDeContratosDemo()
+    : async () => {
+        const token = tokenDoZapSign();
+        if (!token) return { configurado: false, contratos: [] };
+        try {
+          return { configurado: true, contratos: contratosDoZapSign((await lerContratosAssinados(token)).docs) };
+        } catch (err: unknown) {
+          throw err instanceof ErroZapSign ? err : new Error('O ZapSign não respondeu. Tente de novo em instantes.');
+        }
+      };
 
 /** Processos do escritório. Independe do painel de tarefas. */
 const processos = painel?.demo || painel?.teste
@@ -1386,6 +1497,7 @@ async function startServer() {
         permissoes: permissoesAqui,
         log: (nivel, msg, extra) => logCloudEvent(nivel, 'Painel', msg, extra),
         processos: () => processos.ler(),
+        contratos: lerContratosDoPainel,
         honorariosParaMigracao: async () =>
           (await getOrFetchServerWorkspaceSnapshot()).data.clients.map((c) => ({
             nome: c.fullName,
@@ -1559,8 +1671,8 @@ async function startServer() {
 
   app.get('/api/zapsign/signed', requireAuthorizedUser, requirePermission('honorarios'), async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    const token = process.env.ZAPSIGN_API_TOKEN?.trim();
-    if (!token || token === 'MY_ZAPSIGN_API_TOKEN') {
+    const token = tokenDoZapSign();
+    if (!token) {
       res.json({
         configured: false,
         docs: [],
@@ -1584,97 +1696,18 @@ async function startServer() {
     ) {
       return;
     }
-    if (
-      !forceRefresh &&
-      zapsignSignedListCache &&
-      Date.now() - zapsignSignedListCache.cachedAt <= ZAPSIGN_LIST_CACHE_TTL_MS
-    ) {
-      res.setHeader('X-Cache', 'HIT');
-      res.json({
-        configured: true,
-        docs: zapsignSignedListCache.docs,
-      });
-      return;
-    }
-
     try {
-      const signedDocs: ZapSignSignedDoc[] = [];
-
-      let nextUrl: string | null = 'https://api.zapsign.com.br/api/v1/docs/';
-      let pageCount = 0;
-
-      while (nextUrl && pageCount < 10) {
-        pageCount += 1;
-        const controller = new AbortController();
-        const timer = setTimeout(
-          () => controller.abort(),
-          ZAPSIGN_FETCH_TIMEOUT_MS
-        );
-        let zapRes: Response;
-        try {
-          zapRes = await fetch(nextUrl, {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${token}`,
-              Accept: 'application/json',
-            },
-            signal: controller.signal,
-          });
-        } finally {
-          clearTimeout(timer);
-        }
-
-        if (!zapRes.ok) {
-          const status = zapRes.status;
-          res.status(status === 401 || status === 403 ? status : 502).json({
-            configured: true,
-            docs: [],
-            error:
-              status === 401 || status === 403
-                ? 'Token da API ZapSign inválido ou sem permissão de leitura.'
-                : `Erro ao consultar a API do ZapSign (HTTP ${status}).`,
-          });
-          return;
-        }
-
-        const payload = (await zapRes.json()) as
-          | {
-              next?: string | null;
-              results?: Array<Record<string, unknown>>;
-            }
-          | Array<Record<string, unknown>>;
-
-        const rawItems = Array.isArray(payload)
-          ? payload
-          : Array.isArray(payload.results)
-            ? payload.results
-            : [];
-
-        const normalizedPage = normalizeZapSignDocsPayload(rawItems).filter(
-          (doc) => !isExcludedZapSignFolder(doc.folderPath, doc.folderName)
-        );
-        signedDocs.push(...normalizedPage);
-
-        nextUrl =
-          !Array.isArray(payload) &&
-          typeof payload.next === 'string' &&
-          payload.next.startsWith('https://api.zapsign.com.br/')
-            ? payload.next
-            : null;
-      }
-
-      const enrichedDocs = await enrichZapSignDocsWithSigners(signedDocs, token);
-      zapsignSignedListCache = {
-        docs: enrichedDocs,
-        cachedAt: Date.now(),
-      };
-
-      res.setHeader('X-Cache', 'MISS');
+      const { docs, doCache } = await lerContratosAssinados(token, forceRefresh);
+      res.setHeader('X-Cache', doCache ? 'HIT' : 'MISS');
       res.json({
         configured: true,
-        docs: enrichedDocs,
+        docs,
       });
     } catch (err: unknown) {
+      if (err instanceof ErroZapSign) {
+        res.status(err.status).json({ configured: true, docs: [], error: err.message });
+        return;
+      }
       console.error(
         '[ZapSign] Erro ao consultar documentos assinados:',
         redactSensitiveTokens(

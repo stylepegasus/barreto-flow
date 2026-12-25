@@ -53,6 +53,9 @@ import {
 } from '../flow/dominio.ts';
 import { destinoNoPainel, type Processo } from '../flow/processos.ts';
 import type { Armazem, Transacao } from './armazem.ts';
+import type { ContratoAssinado, ContratoNaFila } from '../flow/contrato.ts';
+import { criarLocalizadorDePasta } from '../utils/pastaDaCliente.ts';
+import { contratosNaFila } from './contratos.ts';
 import { GerenteDePastas, normalizar } from './drive.ts';
 
 export class ErroFluxo extends Error {
@@ -77,6 +80,8 @@ export const SISTEMA: Usuario = {
 
 const TRAVA_EXPIRA_MS = 4 * 60_000;
 const DESFAZER_MS = 60_000;
+/** A conclusão já foi gravada: o aviso de onde pôr a pasta não pode segurar a resposta. */
+const ESPERA_AVISO_PASTA_MS = 4_000;
 
 interface OperacaoDrive {
   id: string;
@@ -141,7 +146,15 @@ export interface RespostaAcao {
   texto: string;
   pastaDe: string | null;
   pastaPara: string | null;
+  /** O painel só lê o Drive: nome da pasta de etapa para onde a pessoa deve levar a do cliente. */
+  moverPara?: string | null;
   desfazivel: boolean;
+}
+
+/** Contratos do ZapSign que já viraram caso ou foram dispensados: código → dia. */
+interface ContratosTratados {
+  id: string;
+  tokens: Record<string, string>;
 }
 
 export interface LinhaProcesso {
@@ -165,6 +178,8 @@ export interface LinhaMigracao {
   numeroProcesso: string | null;
   telefone: string | null;
   alertas: string[];
+  /** Caso que já está no painel sem pasta: a linha só liga a pasta a ele. */
+  casoId: string | null;
 }
 
 export interface Divergencia {
@@ -181,7 +196,10 @@ const bloco = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
 
 export class Fluxo {
   readonly db: Armazem;
+  /** Move, cria e renomeia. Nulo enquanto a mudança de pastas não foi ligada. */
   readonly pastas: GerenteDePastas | null;
+  /** Lê as pastas. Existe mesmo com a mudança desligada. */
+  readonly leitor: GerenteDePastas | null;
   private readonly agora: () => Date;
   private readonly log: (nivel: 'INFO' | 'WARNING' | 'ERROR', msg: string, extra?: Record<string, unknown>) => void;
   private cacheListas: { rev: string; casos: Caso[]; tarefas: Tarefa[]; publicacoes: Publicacao[] } | null = null;
@@ -189,11 +207,13 @@ export class Fluxo {
   constructor(op: {
     db: Armazem;
     pastas?: GerenteDePastas | null;
+    leitura?: GerenteDePastas | null;
     agora?: () => Date;
     log?: (nivel: 'INFO' | 'WARNING' | 'ERROR', msg: string, extra?: Record<string, unknown>) => void;
   }) {
     this.db = op.db;
     this.pastas = op.pastas ?? null;
+    this.leitor = this.pastas ?? op.leitura ?? null;
     this.agora = op.agora ?? (() => new Date());
     this.log = op.log ?? (() => undefined);
   }
@@ -426,7 +446,7 @@ export class Fluxo {
       const ctx = await lerContexto(tx, null);
       const r = acao(ctx);
       const precisaMover = this.pastas !== null && r.caso.etapa !== ctx.caso.etapa;
-      if (!precisaMover) return { pronto: gravar(tx, ctx, r, false) };
+      if (!precisaMover) return { pronto: gravar(tx, ctx, r, false), mudou: r.caso.etapa !== ctx.caso.etapa };
       if (!ctx.caso.pastaDriveId) {
         throw new ErroFluxo(
           409,
@@ -447,7 +467,9 @@ export class Fluxo {
       this.gravarCaso(tx, { ...ctx.caso, operacaoId: opId, operacaoEm: ctx.agora });
       return { pastaId: ctx.caso.pastaDriveId, destino: r.caso.etapa };
     });
-    if (inicio.pronto) return inicio.pronto;
+    if (inicio.pronto) {
+      return inicio.mudou ? { ...inicio.pronto, moverPara: await this.moverAMao(inicio.pronto.caso, cfg) } : inicio.pronto;
+    }
 
     // Passo 3: move a pasta e confirma.
     const pastas = this.pastas as GerenteDePastas;
@@ -490,6 +512,20 @@ export class Fluxo {
       if (e instanceof ErroFluxo) throw e;
       throw new ErroFluxo(500, 'A etapa não foi concluída e a pasta voltou para o lugar. Tente de novo.', 'banco');
     }
+  }
+
+  /** Com o Drive só em leitura: a pasta já serve à etapa nova? Se não, para onde vai. */
+  private async moverAMao(caso: Caso, cfg: Configuracao): Promise<string | null> {
+    const { leitor } = this;
+    if (this.pastas || !leitor || !caso.pastaDriveId) return null;
+    const conferir = async () => {
+      if (serveParaEtapa(await leitor.lugar(caso.pastaDriveId!), caso.etapa, cfg)) return null;
+      return nomeNoDrive(await leitor.nomesDasEtapas(), caso.etapa, cfg);
+    };
+    let relogio: NodeJS.Timeout | undefined;
+    const limite = new Promise<null>((ok) => (relogio = setTimeout(() => ok(null), ESPERA_AVISO_PASTA_MS)));
+    // Sem resposta do Drive não há aviso agora; a verificação diária aponta a pasta.
+    return Promise.race([conferir().catch(() => null), limite]).finally(() => clearTimeout(relogio));
   }
 
   private liberarTrava(casoId: string, opId: string, erro: string) {
@@ -851,9 +887,9 @@ export class Fluxo {
     const opId = idSeguro(`criar-${chave}`);
     let pastaId = pastaExistente;
     if (pastaExistente) {
-      if (!this.pastas) throw new ErroFluxo(409, 'O Drive ainda não está conectado.');
+      const leitor = this.exigirLeitura();
       try {
-        await this.pastas.pastaDoCliente(pastaExistente);
+        await leitor.pastaDoCliente(pastaExistente);
       } catch (e) {
         throw new ErroFluxo(400, e instanceof Error ? e.message : 'Pasta inválida.', 'drive');
       }
@@ -930,12 +966,15 @@ export class Fluxo {
 
   async criarCaso(
     ator: Usuario,
-    p: { chave?: unknown; cliente?: unknown; telefone?: unknown; assunto?: unknown; tipo?: unknown; urgente?: unknown; pastaDriveId?: unknown; notas?: unknown }
+    p: { chave?: unknown; cliente?: unknown; telefone?: unknown; assunto?: unknown; tipo?: unknown; urgente?: unknown; pastaDriveId?: unknown; notas?: unknown },
+    /** Contrato lido do ZapSign pelo servidor. Nunca vem da tela. */
+    contrato: ContratoAssinado | null = null
   ): Promise<Caso> {
     this.exigir(ator, 'criarCaso');
     const cliente = texto(p.cliente, 160);
     if (cliente.length < 3) throw new ErroFluxo(400, 'Informe o nome do cliente.');
-    const chave = idSeguro(texto(p.chave, 80));
+    // O mesmo contrato aberto por duas pessoas vira um caso só.
+    const chave = idSeguro(contrato ? `zap-${contrato.token}` : texto(p.chave, 80));
     if (chave.length < 8) throw new ErroFluxo(400, 'Pedido inválido. Recarregue a tela.');
     return this.criarComPasta(chave, ator, cliente, 'contrato', idDePasta(p.pastaDriveId), async (tx, pastaId, cfg) => {
       const usada = pastaId ? await tx.buscar<Caso>('casos', 'pastaDriveId', pastaId) : [];
@@ -950,13 +989,48 @@ export class Fluxo {
         urgente: p.urgente === true,
         etapa: 'contrato',
         pastaDriveId: pastaId,
+        contratoAssinadoEm: contrato?.assinadoEm ?? null,
         cfg,
         hoje: this.hoje(),
       });
+      const tratados = contrato ? await tx.ler<ContratosTratados>('configuracoes', 'contratos_tratados') : null;
       this.gravarCaso(tx, caso, true);
+      if (contrato) this.marcarContrato(tx, tratados, contrato);
       this.historico(tx, ator, { casoId: caso.id, cliente, acao: 'criar', texto: `Abriu o caso de ${cliente}`, para: 'contrato', pastaPara: pastaId ? cfg.pastas.contrato : null });
       if (caso.responsavelId !== ator.id) this.gravarAviso(tx, caso.responsavelId, `Contrato novo: ${cliente}.`, caso.id);
       return caso;
+    });
+  }
+
+  // ------------------------------------------------ Contratos assinados
+
+  private marcarContrato(tx: Transacao, atual: ContratosTratados | null, c: ContratoAssinado) {
+    const hoje = this.hoje();
+    // Só os recentes interessam: os antigos já saem da fila pela data.
+    const limite = hojeSP(new Date(this.agora().getTime() - 120 * 86_400_000));
+    const tokens = Object.fromEntries(Object.entries(atual?.tokens ?? {}).filter(([, dia]) => dia >= limite));
+    for (const t of c.tokens) tokens[t] = hoje;
+    tx.gravar<ContratosTratados>('configuracoes', { id: 'contratos_tratados', tokens });
+  }
+
+  /** Contratos assinados que ainda não têm caso. */
+  async contratosParaAbrir(ator: Usuario, contratos: ContratoAssinado[]): Promise<ContratoNaFila[]> {
+    this.exigir(ator, 'criarCaso');
+    const [{ casos }, tratados] = await Promise.all([
+      this.listas(),
+      this.db.ler<ContratosTratados>('configuracoes', 'contratos_tratados'),
+    ]);
+    return contratosNaFila(contratos, casos, new Set(Object.keys(tratados?.tokens ?? {})), this.hoje());
+  }
+
+  /** Tira da fila um contrato que não é caso novo. O contrato no ZapSign não muda. */
+  async dispensarContrato(ator: Usuario, contrato: ContratoAssinado): Promise<void> {
+    this.exigir(ator, 'criarCaso');
+    await this.db.transacao(async (tx) => {
+      const tratados = await tx.ler<ContratosTratados>('configuracoes', 'contratos_tratados');
+      if (tratados?.tokens[contrato.token]) throw new ErroFluxo(409, 'Este contrato já saiu da fila.');
+      this.marcarContrato(tx, tratados, contrato);
+      this.historico(tx, ator, { cliente: contrato.cliente, acao: 'dispensar_contrato', texto: `Dispensou o contrato assinado de ${contrato.cliente}: não é caso novo` });
     });
   }
 
@@ -1266,21 +1340,44 @@ export class Fluxo {
   // ------------------------------------------------------- Pastas e migração
 
   private exigirDrive(): GerenteDePastas {
-    if (!this.pastas) throw new ErroFluxo(409, 'O Drive ainda não está conectado ao painel.');
+    if (!this.pastas) throw new ErroFluxo(409, 'O painel ainda não mexe no Drive. Faça a mudança direto na pasta.');
     return this.pastas;
   }
+  private exigirLeitura(): GerenteDePastas {
+    if (!this.leitor) throw new ErroFluxo(409, 'O Drive ainda não está conectado ao painel.');
+    return this.leitor;
+  }
 
-  async vincularPasta(casoId: string, ator: Usuario, pasta: unknown): Promise<void> {
-    this.exigir(ator, 'configurar');
-    const pastas = this.exigirDrive();
+  /** Pasta com o nome do cliente, se houver uma só e ela estiver livre. */
+  private async acharPasta(leitor: GerenteDePastas, caso: Caso, cfg: Configuracao): Promise<string> {
+    const alvo = normalizar(caso.cliente);
+    const iguais = (await leitor.subpastas()).flatMap(({ pasta, grupo, clientes }) =>
+      clientes
+        .filter((c) => normalizar(c.nome) === alvo || normalizar(separarAvisos(c.nome).cliente) === alvo)
+        .map((c) => ({ id: c.id, naEtapa: serveParaEtapa(lugarDe(pasta, grupo), caso.etapa, cfg) }))
+    );
+    const daEtapa = iguais.filter((x) => x.naEtapa);
+    const [unica, ...outras] = daEtapa.length ? daEtapa : iguais;
+    if (!unica) throw new ErroFluxo(404, `Não achei no Drive uma pasta com o nome ${caso.cliente}. Cole o link dela.`);
+    if (outras.length) throw new ErroFluxo(409, `Há mais de uma pasta com o nome ${caso.cliente}. Cole o link da certa.`);
+    return unica.id;
+  }
+
+  async vincularPasta(casoId: string, ator: Usuario, pasta: unknown, avisos: string[] = []): Promise<void> {
+    // Quem abre caso também liga a primeira pasta. Trocar a que já está ligada é do gestor.
+    this.exigir(ator, 'criarCaso');
+    const pastas = this.exigirLeitura();
     const caso = await this.db.ler<Caso>('casos', casoId);
     if (!caso) throw new ErroFluxo(404, 'Caso não encontrado.');
+    if (caso.pastaDriveId) this.exigir(ator, 'configurar', 'Este caso já tem pasta. Quem troca é o Gilmar.');
+    if (texto(pasta, 500) && !idDePasta(pasta)) throw new ErroFluxo(400, 'O link não é de uma pasta do Drive.');
     const cfg = await this.config();
     let id = idDePasta(pasta);
     try {
       if (id) await pastas.pastaDoCliente(id);
       else if (caso.pastaDriveId) throw new ErroFluxo(409, 'Este caso já tem pasta.');
-      else id = await pastas.criarPastaDoCliente(caso.cliente, cfg.pastas[caso.etapa]);
+      else if (this.pastas) id = await this.pastas.criarPastaDoCliente(caso.cliente, cfg.pastas[caso.etapa]);
+      else id = await this.acharPasta(pastas, caso, cfg);
     } catch (e) {
       if (e instanceof ErroFluxo) throw e;
       throw new ErroFluxo(502, e instanceof Error ? e.message : 'Falha no Drive.', 'drive');
@@ -1290,29 +1387,41 @@ export class Fluxo {
       const usada = (await tx.buscar<Caso>('casos', 'pastaDriveId', id as string)).filter((c) => c.id !== casoId);
       if (!atual) throw new ErroFluxo(404, 'Caso não encontrado.');
       if (atual.operacaoId) throw new ErroFluxo(409, 'Este caso está sendo movido agora.');
+      if (atual.pastaDriveId !== caso.pastaDriveId) throw new ErroFluxo(409, 'Outra pessoa acabou de ligar uma pasta a este caso.');
       if (usada.length) throw new ErroFluxo(409, `Esta pasta já é do caso de ${usada[0].cliente}.`);
-      this.gravarCaso(tx, { ...atual, pastaDriveId: id, versao: atual.versao + 1, atualizadoEm: this.agoraISO() });
+      // O que estava escrito à mão no nome da pasta segue com o caso.
+      const juntos = [...new Set([...(atual.avisos ?? []), ...avisos])].slice(0, 12);
+      this.gravarCaso(tx, { ...atual, pastaDriveId: id, avisos: juntos, versao: atual.versao + 1, atualizadoEm: this.agoraISO() });
       this.historico(tx, ator, { casoId, cliente: atual.cliente, acao: 'vincular_pasta', texto: `Vinculou a pasta de ${atual.cliente}` });
     });
   }
 
   /** Compara cada pasta com a etapa registrada. Só avisa; não corrige sozinho. */
   async verificarPastas(): Promise<{ em: string; divergencias: Divergencia[]; semPasta: number }> {
-    const pastas = this.exigirDrive();
+    const pastas = this.exigirLeitura();
     const cfg = await this.config();
     const { casos } = await this.listas();
-    const onde = new Map<string, string>();
-    for (const { pasta, clientes } of await pastas.subpastas()) {
-      for (const c of clientes) onde.set(c.id, pasta.nome);
+    const onde = new Map<string, string[]>();
+    const lidas = await pastas.subpastas();
+    for (const { pasta, grupo, clientes } of lidas) {
+      for (const c of clientes) onde.set(c.id, lugarDe(pasta, grupo));
     }
+    const etapas = [...new Set(lidas.map((l) => l.pasta.nome))];
     const divergencias: Divergencia[] = [];
     for (const c of casos) {
       if (!c.pastaDriveId || c.operacaoId) continue;
-      const atual = onde.get(c.pastaDriveId) ?? null;
-      const esperada = cfg.pastas[c.etapa];
-      if (!atual || normalizar(atual) !== normalizar(esperada)) {
-        divergencias.push({ casoId: c.id, cliente: c.cliente, esperada, atual });
+      const lugar = onde.get(c.pastaDriveId) ?? null;
+      const atual = lugar?.[0] ?? null;
+      if (this.pastas) {
+        const esperada = cfg.pastas[c.etapa];
+        if (!atual || normalizar(atual) !== normalizar(esperada)) divergencias.push({ casoId: c.id, cliente: c.cliente, esperada, atual });
+        continue;
       }
+      // Só leitura: vale a pasta que o escritório usa hoje para a etapa, mesmo com o nome antigo ou dividida.
+      if (lugar && serveParaEtapa(lugar, c.etapa, cfg)) continue;
+      const esperada = nomeNoDrive(etapas, c.etapa, cfg);
+      // Etapa que ainda não tem pasta no Drive não gera cobrança.
+      if (esperada || !atual) divergencias.push({ casoId: c.id, cliente: c.cliente, esperada: esperada ?? cfg.pastas[c.etapa], atual });
     }
     const r = { em: this.agoraISO(), divergencias, semPasta: casos.filter((c) => !c.pastaDriveId).length };
     await this.db.transacao(async (tx) => tx.gravar('configuracoes', { id: 'verificacao_pastas', ...r }));
@@ -1345,30 +1454,48 @@ export class Fluxo {
     honorarios: { nome: string; processo?: string; telefone?: string }[] = []
   ): Promise<LinhaMigracao[]> {
     this.exigir(ator, 'configurar');
-    const pastas = this.exigirDrive();
+    const pastas = this.exigirLeitura();
     const cfg = await this.config();
-    const cadastradas = new Set((await this.db.listar<Caso>('casos')).map((c) => c.pastaDriveId));
+    const casos = await this.db.listar<Caso>('casos');
+    const cadastradas = new Set(casos.map((c) => c.pastaDriveId));
     const porNome = new Map(honorarios.map((h) => [normalizar(h.nome), h]));
     const linhas: LinhaMigracao[] = [];
-    for (const { pasta, clientes } of await pastas.subpastas()) {
-      const { etapa, dividida } = etapaDaPasta(pasta.nome, cfg);
+    const lidas = await pastas.subpastas();
+    const parecidos = casosPorPastaParecida(
+      casos.filter((c) => c.etapa !== 'encerrado'),
+      lidas.flatMap((l) => l.clientes).filter((c) => !cadastradas.has(c.id))
+    );
+    for (const { pasta, grupo, clientes } of lidas) {
+      const lugar = etapaDoLugar(lugarDe(pasta, grupo), cfg);
       for (const c of clientes) {
         if (cadastradas.has(c.id)) continue;
         const { cliente, avisos } = separarAvisos(c.nome);
+        // Na pasta que junta correção e protocolo, "corrigida" quer dizer que a correção acabou.
+        const corrigida = lugar.dividida && avisos.some((a) => /corrigid/i.test(a));
+        const etapa = corrigida ? 'protocolo' : lugar.etapa;
         const h = porNome.get(normalizar(cliente));
         const alertas: string[] = [];
         if (!etapa) alertas.push(`Pasta “${pasta.nome}” não corresponde a uma etapa.`);
-        if (dividida) alertas.push('Pasta dividida: confirme se é correção ou protocolo.');
-        if (!h && honorarios.length) alertas.push('Não achei na planilha de honorários.');
-        const processo = formatarProcesso(h?.processo ?? '');
+        if (corrigida) alertas.push('O nome diz “corrigida”: sugeri protocolo. Confirme.');
+        else if (lugar.dividida) alertas.push(`Esta pasta junta duas etapas: confirme se é ${etapa ? defEtapa(etapa).nome.toLowerCase() : 'a certa'} ou protocolo.`);
+        if (grupo && !etapaDaPasta(grupo.nome, cfg).etapa) alertas.push(`Está dentro de “${grupo.nome}”: confirme a etapa.`);
+        const mesmos = casos.filter((x) => x.etapa !== 'encerrado' && normalizar(x.cliente) === normalizar(cliente));
+        const parecido = mesmos.length ? undefined : parecidos.get(c.id);
+        const semPasta = parecido ?? (mesmos.length === 1 && !mesmos[0].pastaDriveId ? mesmos[0] : null);
+        if (parecido) alertas.push(`No painel há ${parecido.cliente}: confirme que é a mesma pessoa.`);
+        if (mesmos.length && !semPasta) alertas.push('Já há caso desta pessoa no painel: confira se é outro.');
+        if (semPasta && etapa && semPasta.etapa !== etapa) alertas.push(`No painel o caso está em ${defEtapa(semPasta.etapa).nome}; a pasta, em ${defEtapa(etapa).nome}.`);
+        if (!h && !semPasta && honorarios.length) alertas.push('Não achei na planilha de honorários.');
+        const processo = semPasta?.numeroProcesso ?? formatarProcesso(h?.processo ?? '');
         if (etapa === 'ativo' && !processo) alertas.push('Processo ativo sem número.');
-        if (etapa === 'ativo' && avisos.length) alertas.push('Pendência dentro de Processo Ativo.');
+        if (etapa === 'ativo' && avisos.length && !semPasta) alertas.push('Pendência dentro de Processo Ativo.');
         linhas.push({
           pastaDriveId: c.id,
           nomePasta: c.nome,
-          pastaAtual: pasta.nome,
+          pastaAtual: grupo ? `${pasta.nome} / ${grupo.nome}` : pasta.nome,
           cliente,
           avisos,
+          casoId: semPasta?.id ?? null,
           etapaSugerida: etapa,
           numeroProcesso: processo,
           telefone: h?.telefone ?? null,
@@ -1383,26 +1510,38 @@ export class Fluxo {
   }
 
   /** Grava os casos aprovados. Não move pastas: a verificação aponta o que ficou fora do lugar. */
-  async aplicarMigracao(ator: Usuario, linhas: unknown): Promise<{ criados: number; ignorados: number }> {
+  async aplicarMigracao(ator: Usuario, linhas: unknown): Promise<{ criados: number; ligados: number; ignorados: number }> {
     this.exigir(ator, 'configurar');
-    const pastas = this.exigirDrive();
+    const pastas = this.exigirLeitura();
     if (!Array.isArray(linhas) || !linhas.length || linhas.length > 50) throw new ErroFluxo(400, 'Envie de 1 a 50 casos por vez.');
     const cfg = await this.config();
     const hoje = this.hoje();
     let criados = 0;
+    let ligados = 0;
     let ignorados = 0;
     for (const bruta of linhas as Record<string, unknown>[]) {
       const pastaDriveId = idDePasta(bruta.pastaDriveId);
       const cliente = texto(bruta.cliente, 160);
+      const avisos = Array.isArray(bruta.avisos) ? bruta.avisos.map((a) => texto(a, 80)).slice(0, 12) : [];
       const etapa = String(bruta.etapa ?? '') as EtapaId;
       if (!pastaDriveId || !cliente || !(etapa in cfg.pastas)) throw new ErroFluxo(400, `Linha incompleta: ${cliente || 'sem nome'}.`);
       const numero = bruta.numeroProcesso ? formatarProcesso(String(bruta.numeroProcesso)) : null;
-      if (bruta.numeroProcesso && (!numero || !digitoProcessoConfere(numero))) {
+      // Pasta que só entra em caso existente: o número já está no caso.
+      if (!bruta.casoId && bruta.numeroProcesso && (!numero || !digitoProcessoConfere(numero))) {
         throw new ErroFluxo(400, `Número de processo inválido em ${cliente}.`);
       }
       await pastas.pastaDoCliente(pastaDriveId).catch((e: Error) => {
         throw new ErroFluxo(400, `${cliente}: ${e.message}`, 'drive');
       });
+      if (bruta.casoId) {
+        // O caso já está no painel: a pasta entra nele, sem criar outro nem mudar a etapa.
+        const id = texto(bruta.casoId, 200);
+        const livre = !(await this.db.ler<Caso>('casos', id))?.pastaDriveId;
+        if (livre) await this.vincularPasta(id, ator, pastaDriveId, avisos);
+        if (livre) ligados += 1;
+        else ignorados += 1;
+        continue;
+      }
       const pendente = etapa === 'pendente_documentacao';
       const caso = this.casoBase({
         id: idSeguro(`m-${pastaDriveId}`),
@@ -1413,7 +1552,7 @@ export class Fluxo {
         urgente: bruta.urgente === true,
         numeroProcesso: numero,
         pastaDriveId,
-        avisos: Array.isArray(bruta.avisos) ? bruta.avisos.map((a) => texto(a, 80)).slice(0, 12) : [],
+        avisos,
         ...(pendente
           ? {
               etapaOrigem: 'contrato' as const,
@@ -1452,7 +1591,7 @@ export class Fluxo {
       if (criou) criados += 1;
       else ignorados += 1;
     }
-    return { criados, ignorados };
+    return { criados, ligados, ignorados };
   }
 
   // ------------------------------------------- Planilha de processos → painel
@@ -1811,6 +1950,9 @@ export function idDePasta(v: unknown): string | null {
 const RE_AVISO =
   /\b(corrigid[ao]|ok|devolvid[ao]|urgente|pronto|pronta|protocolad[ao]|carlos|luis|luís|laura|gilmar|cleide|falta(?:m|ndo)?\s+[^-–()/,]+)\b/gi;
 
+/** "Fazer ligação de retorno", "precisa assinar de novo": providência, não sobrenome. */
+const RE_PROVIDENCIA = /^(fazer|precisa|aguarda|aguardando|esperando|verificar|conferir|pedir|cobrar|dar entrada)\b/i;
+
 /** Separa do nome da pasta os avisos escritos à mão. */
 export function separarAvisos(nome: string): { cliente: string; avisos: string[] } {
   const avisos: string[] = [];
@@ -1825,7 +1967,7 @@ export function separarAvisos(nome: string): { cliente: string; avisos: string[]
   if (resto) {
     for (const parte of resto.split(/[-–()/,_]+/).map((x) => x.trim()).filter(Boolean)) {
       RE_AVISO.lastIndex = 0;
-      if (RE_AVISO.test(parte) || parte.split(/\s+/).length <= 2) avisos.push(parte);
+      if (RE_AVISO.test(parte) || RE_PROVIDENCIA.test(parte) || parte.split(/\s+/).length <= 2) avisos.push(parte);
       else cliente = `${cliente} - ${parte}`;
     }
   }
@@ -1839,6 +1981,36 @@ function etapaDaPasta(nome: string, cfg: Configuracao): { etapa: EtapaId | null;
   }
   if (n.includes('gilmar') && n.includes('paulo')) return { etapa: 'correcao', dividida: true };
   if (n.includes('emenda')) return { etapa: 'emenda', dividida: n.includes('protocolo') };
+  if (/\bprotocolos?\b/.test(n)) return { etapa: 'protocolo', dividida: false };
   if (n.includes('necessitando') || n.includes('pendente')) return { etapa: 'pendente_documentacao', dividida: false };
   return { etapa: null, dividida: false };
 }
+
+/** Pasta e caso com nomes quase iguais ("Ana Souza" e "Ana Lima Souza"). Na dúvida entre dois, não liga nenhum. */
+function casosPorPastaParecida(casos: Caso[], pastas: { id: string; nome: string }[]): Map<string, Caso> {
+  const achar = criarLocalizadorDePasta(casos.map((c) => c.cliente), pastas.map((p) => ({ nomePasta: p.nome, etapa: '', urlPasta: p.id })));
+  const porPasta = new Map<string, Caso[]>();
+  for (const c of casos) {
+    const r = achar(c.cliente);
+    const id = r && !r.repetidas.length ? r.pasta.urlPasta : undefined;
+    if (id) porPasta.set(id, [...(porPasta.get(id) ?? []), c]);
+  }
+  return new Map([...porPasta].flatMap(([id, donos]) => (donos.length === 1 && !donos[0].pastaDriveId ? [[id, donos[0]] as const] : [])));
+}
+
+/** Do mais próximo ao mais distante: o grupo, se houver, e a pasta da etapa. */
+const lugarDe = (pasta: { nome: string }, grupo?: { nome: string }) => [...(grupo ? [grupo.nome] : []), pasta.nome];
+
+/** O grupo decide quando o nome dele diz a etapa ("2. Protocolos"); senão, decide a pasta em que ele está. */
+function etapaDoLugar(lugar: string[], cfg: Configuracao) {
+  return lugar.map((n) => etapaDaPasta(n, cfg)).find((r) => r.etapa) ?? { etapa: null, dividida: false };
+}
+const serveParaEtapa = (lugar: string[], etapa: EtapaId, cfg: Configuracao) => {
+  const r = etapaDoLugar(lugar, cfg);
+  return r.etapa === etapa || (r.dividida && etapa === 'protocolo');
+};
+/** Pasta que o Drive tem hoje para a etapa: a de nome igual ou, sem ela, a que faz esse papel. */
+const nomeNoDrive = (nomes: string[], etapa: EtapaId, cfg: Configuracao): string | null =>
+  nomes.find((n) => normalizar(n) === normalizar(cfg.pastas[etapa])) ??
+  [...nomes].sort((a, b) => a.localeCompare(b)).find((n) => serveParaEtapa([n], etapa, cfg)) ??
+  null;

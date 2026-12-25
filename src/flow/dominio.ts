@@ -69,6 +69,8 @@ export interface Caso {
   casoOrigemId?: string | null;
   processoOrigem?: string | null;
   pastaDriveId?: string | null;
+  /** Data da assinatura no ZapSign, quando o caso nasceu do contrato assinado. */
+  contratoAssinadoEm?: string | null; // YYYY-MM-DD
   entrouNaEtapaEm: string; // YYYY-MM-DD (fuso de São Paulo)
   prazoEm: string | null; // YYYY-MM-DD
   pausado: boolean;
@@ -276,7 +278,9 @@ export function itensObrigatorios(caso: Pick<Caso, 'etapa' | 'tipo'>): ItemObrig
     case 'contrato':
       return [
         { id: 'contrato_assinado', texto: 'Contrato assinado' },
-        { id: 'procuracao', texto: 'Procuração e declarações salvas na pasta' },
+        { id: 'procuracao', texto: 'Procuração salva na pasta' },
+        { id: 'hipossuficiencia', texto: 'Declaração de hipossuficiência salva na pasta' },
+        { id: 'residencia', texto: 'Declaração de residência salva na pasta' },
       ];
     case 'minuta':
       return [{ id: 'minuta_salva', texto: 'Minuta salva na pasta do cliente' }];

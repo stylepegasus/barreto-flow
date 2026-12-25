@@ -28,7 +28,7 @@ Ligue uma por vez, com `gcloud run services update barreto-flow-git --region=sou
 
 | Integração | O que preencher | Antes de ligar |
 |---|---|---|
-| Pastas do Drive | `FLOW_DRIVE_ENABLED=true`, `FLOW_DRIVE_ROOT_FOLDER_ID` | Crie uma pasta de teste separada da real e compartilhe-a como **Editor** com a conta de serviço do Cloud Run. Teste nela. |
+| Mudança de pastas no Drive | `FLOW_DRIVE_ENABLED=true`, `FLOW_DRIVE_ROOT_FOLDER_ID` | Crie uma pasta de teste separada da real e compartilhe-a como **Editor** com a conta de serviço do Cloud Run. Teste nela. |
 | Publicações (DJEN) | `DJEN_ENABLED=true`, `DJEN_OAB`, `DJEN_UF` | O endereço e o formato do DJEN não foram testados ao vivo. Mantenha o Recorte Digital até comparar os dois por duas semanas. |
 | Sugestão do Claude | segredo `ANTHROPIC_API_KEY` | Defina limite de gasto no Console da Anthropic. O Gilmar autoriza na tela Equipe. |
 | E-mail diário | `EMAIL_RESUMO=true` e as três `DRIVE_OAUTH_*` | O token precisa dos escopos `drive` e `gmail.send`. |
@@ -47,9 +47,39 @@ Leitura rápida da planilha: compartilhe a planilha, a pasta e a agenda como **L
 
 Com o painel ligado, o Gilmar usa **Processos → Levar ao painel** para cadastrar o acervo. Em andamento e sentenciado entram como ativos; extinto e arquivado, como encerrados. Não cria tarefa, não toca no Drive e não duplica número. Processo a reprotocolar não entra: abra um caso novo, porque terá minuta e protocolo próprios.
 
-### Trazer os casos do Drive
+### Do contrato assinado ao caso
 
-Em **Pastas no Drive → Preparar e importar**: veja os ajustes, faça os ajustes, simule a importação, confira linha por linha e importe. Só vem marcada a linha sem alerta. Faça na cópia; depois troque `FLOW_DRIVE_ROOT_FOLDER_ID` e use um banco novo (`FIRESTORE_DATABASE_ID`) para a pasta real.
+Contrato assinado no ZapSign aparece em **Minhas tarefas** de quem responde pela etapa Contrato. Gilmar e Paulo veem a mesma lista recolhida.
+
+- **Entra:** assinado nos últimos 30 dias, de quem não tem caso aberto depois da assinatura. Nome só parecido não esconde: a tela mostra o caso que já existe.
+- **Abrir caso:** traz nome, telefone e data da assinatura. O servidor confere o contrato no ZapSign. O mesmo contrato nunca vira dois casos.
+- **Não é caso novo:** tira da fila e fica no histórico. O contrato no ZapSign não muda.
+- **Falha:** mostra o erro. Nunca mostra lista vazia no lugar dele.
+
+A etapa Contrato só conclui com contrato, procuração, declaração de hipossuficiência e declaração de residência marcados.
+
+### Pastas: dois modos
+
+| | Leitura (padrão) | Mudança |
+|---|---|---|
+| Liga com | `GOOGLE_DRIVE_ROOT_FOLDER_ID`, já usado em Honorários | `FLOW_DRIVE_ENABLED=true` e `FLOW_DRIVE_ROOT_FOLDER_ID` |
+| Acesso da conta de serviço | Leitor | Editor |
+| Ao concluir a etapa | a tela diz para qual pasta levar | o painel leva |
+| Pasta na etapa errada | aparece em Pastas no Drive | aparece, com botão para devolver |
+| Nomes atuais e pastas numeradas dentro da etapa ("1. Emendas") | entende | exige os nomes da tela Equipe e regras |
+
+No modo de leitura o servidor recusa qualquer escrita antes de chamar o Google.
+
+### Trazer os casos que já existem
+
+O Gilmar faz, nesta ordem. A tela Processos mostra os dois passos até acabar.
+
+1. **Processos → Levar ao painel.** Cadastra os processos em andamento.
+2. **Pastas no Drive → Ler as pastas.** Confira linha por linha e importe. Só vem marcada a linha sem alerta. Quem já veio no passo 1 só recebe a pasta, sem caso em dobro.
+
+Importar na ordem trocada pede conferência manual dos nomes repetidos. Antes de ligar o modo de mudança, teste em uma cópia da pasta, com banco novo (`FIRESTORE_DATABASE_ID`).
+
+**Compartilhamento:** o painel não dá acesso ao Drive. Quem clica em **Pasta** só abre se a pasta estiver compartilhada com o e-mail que ele usa no login.
 
 ## 3. Publicar e voltar atrás
 
@@ -74,7 +104,8 @@ Depois, aponte `FIRESTORE_DATABASE_ID` para o banco recuperado.
 
 - **Drive fora do ar:** a ação não acontece, a pasta volta e a tela diz o motivo. Gilmar e Luis são avisados.
 - **Dois cliques ou duas pessoas ao mesmo tempo:** vale a primeira; a segunda recebe aviso.
-- **Pasta mexida por fora:** aparece em Pastas no Drive, com botão para devolver.
+- **ZapSign fora do ar:** a fila de contratos mostra o erro. O caso ainda pode ser aberto em **Novo caso**.
+- **Pasta na etapa errada:** aparece em Pastas no Drive e no aviso diário do Gilmar.
 - **DJEN fora do ar:** a tela mostra a falha e a hora da última busca boa.
 - **Rotina diária não rodou às 7h12:** o primeiro acesso do dia roda.
 - **Registros:** Cloud Logging, filtro `severity>=ERROR`. Não há teor, CPF nem nome de criança.
@@ -102,4 +133,4 @@ npm run lint
 npm test
 ```
 
-Com o emulador do Firestore ligado, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npx tsx --test --test-force-exit src/server/fluxo.test.ts` roda o motor no banco de verdade.
+Com o emulador do Firestore ligado, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npx tsx --test --test-force-exit src/server/fluxo.test.ts` roda o motor no banco de verdade. O mesmo vale para `src/server/contratos.test.ts`.

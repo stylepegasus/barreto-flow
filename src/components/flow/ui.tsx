@@ -8,6 +8,8 @@ export interface RespostaAcaoTela {
   caso?: { id: string; responsavelId: string | null };
   texto?: string;
   pastaPara?: string | null;
+  /** O painel só lê o Drive: a pessoa leva a pasta para cá. */
+  moverPara?: string | null;
   desfazivel?: boolean;
 }
 

@@ -72,6 +72,7 @@ export function Processos({ irPara, aoPerderAcesso }: { irPara: (tela: string) =
         Processos
       </Titulo>
 
+      {painel && podeImportar && <PrimeiraCarga irPara={irPara} levar={dados ? () => setImportando(true) : null} />}
       {painel && <Pendencias irPara={irPara} />}
       {!dados && !erro && <p role="status" className="text-sm text-ink/65">Lendo os processos...</p>}
       {erro && <Alerta tom="perigo">{erro} Nenhum processo é exibido sem leitura.</Alerta>}
@@ -172,6 +173,35 @@ export function Processos({ irPara, aoPerderAcesso }: { irPara: (tela: string) =
       )}
       {importando && <Importar onFechar={() => setImportando(false)} />}
     </>
+  );
+}
+
+/** Painel sem os casos do escritório: os dois passos que o enchem, na ordem certa. Some quando os dois foram feitos. */
+function PrimeiraCarga({ irPara, levar }: { irPara: (tela: string) => void; levar: (() => void) | null }) {
+  const { p } = usarPainel();
+  const temPastas = p.drive.ligado || p.drive.leitura;
+  const processos = p.casos.some((c) => c.numeroProcesso);
+  const pastas = !temPastas || p.casos.some((c) => c.pastaDriveId);
+  if (processos && pastas) return null;
+  return (
+    <Cartao className="mb-5">
+      <h2 className="flex items-center gap-2 text-base font-bold">
+        Falta trazer os casos do escritório
+        <Dica sobre="a primeira carga" texto="Primeiro os processos, depois as pastas. Assim a pasta de quem já tem processo só é ligada ao caso, sem duplicar." />
+      </h2>
+      <ol className="mt-2 divide-y divide-ink/10 text-sm">
+        <li className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-2">
+          <span>1. Processos em andamento, da planilha</span>
+          {processos ? <Etiqueta tom="ok">Feito</Etiqueta> : <Botao variante="ouro" disabled={!levar} onClick={() => levar?.()}>Levar ao painel</Botao>}
+        </li>
+        {temPastas && (
+          <li className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-2">
+            <span>2. Casos em preparação, das pastas do Drive</span>
+            {pastas ? <Etiqueta tom="ok">Feito</Etiqueta> : <Botao variante={processos ? 'ouro' : 'borda'} onClick={() => irPara('pastas')}>Ler as pastas</Botao>}
+          </li>
+        )}
+      </ol>
+    </Cartao>
   );
 }
 

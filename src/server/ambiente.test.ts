@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { EQUIPE_INICIAL, type Usuario } from '../flow/dominio.ts';
 import { ambienteDeTeste } from './ambiente.ts';
 import { ArmazemMemoria } from './armazem.ts';
+import { leitorDeContratosDemo } from './demo.ts';
 import { criarPainel } from './painel.ts';
 import { ambienteTesteDe } from './roteiro.ts';
 
@@ -105,7 +106,11 @@ test('roteiro: cada caso citado existe e está com quem vai mexer nele', async (
   assert.deepEqual(ambienteTesteDe(quem('laura')).roteiro.map((r) => r.id), ['laura']);
   const citados = new Set(gilmar.roteiro.flatMap((r) => r.passos.join(' ').match(/\p{Lu}\p{L}+ Exemplo/gu) ?? []));
   citados.delete('Vitória Exemplo'); // é o caso que o Luis abre
-  for (const nome of citados) assert.ok(casos.some((c) => c.cliente === nome), nome);
+  // Contrato assinado citado precisa estar mesmo na fila de quem abre o caso.
+  const luis = (await painel.fluxo.usuarios()).find((u) => u.id === 'luis')!;
+  const fila = await painel.fluxo.contratosParaAbrir(luis, (await leitorDeContratosDemo()()).contratos);
+  assert.ok(fila.some((c) => c.cliente === 'Olívia Exemplo'));
+  for (const nome of citados) assert.ok([...casos, ...fila].some((c) => c.cliente === nome), nome);
   // Passos sem "Depois do" já precisam achar o cartão na fila da pessoa.
   for (const r of gilmar.roteiro) {
     for (const passo of r.passos.filter((x) => !x.startsWith('Depois do') && /No cartão de|no cartão de/.test(x))) {

@@ -12,8 +12,9 @@ export const NUMERO_JULIANA = cnj(700_902);
 
 const PASSOS: Record<string, string[]> = {
   luis: [
-    'Em Minhas tarefas, clique em "Novo caso" e abra o de Vitória Exemplo.',
-    'No cartão de Vitória Exemplo, marque os dois itens, escolha "Ação nova" e clique em "Concluir contrato". Deve seguir para Carlos.',
+    'Em Minhas tarefas, no contrato assinado de Olívia Exemplo, clique em "Abrir caso" e confirme. O contrato sai da fila e o caso entra em Contrato.',
+    'Clique em "Novo caso" e abra o de Vitória Exemplo.',
+    'No cartão de Vitória Exemplo, marque os quatro itens, escolha "Ação nova" e clique em "Concluir contrato". Deve seguir para Carlos.',
     'No cartão de Beatriz Exemplo, marque "Via urgente". O caso ganha o selo Urgente e o prazo encurta.',
     'Abra Publicações. Você acompanha, mas não distribui.',
   ],

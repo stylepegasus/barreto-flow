@@ -13,32 +13,35 @@ export function Pastas() {
     <>
       <Titulo
         sub="Espelho do Drive: a pasta acompanha a etapa do caso."
-        dica="O painel cria, renomeia e move; nunca apaga. Pasta movida à mão gera alerta e só volta quando o Gilmar manda."
+        dica={p.drive.ligado
+          ? 'O painel cria, renomeia e move; nunca apaga. Pasta movida à mão gera alerta e só volta quando o Gilmar manda.'
+          : 'O painel lê as pastas e aponta a que está na etapa errada. Quem conclui a etapa leva a pasta para a próxima.'}
         acao={
           <div className="flex flex-wrap gap-2">
             {p.drive.raizId && <LinkBotao href={linkPasta(p.drive.raizId)}><FolderOpen className="h-4 w-4" /> Abrir no Drive</LinkBotao>}
-            {p.drive.ligado && pode('configurar') && <Botao variante="ouro" onClick={() => agir('/drive/verificar', {}, { ok: 'Pastas conferidas.' })}>Conferir agora</Botao>}
+            {(p.drive.ligado || p.drive.leitura) && pode('configurar') && <Botao variante="ouro" onClick={() => agir('/drive/verificar', {}, { ok: 'Pastas conferidas.' })}>Conferir agora</Botao>}
           </div>
         }
       >
         Pastas no Drive
       </Titulo>
       <div className="mb-5 space-y-3">
-        {!p.drive.ligado && <Alerta>O Drive não está ligado ao painel. As pastas não se movem sozinhas.</Alerta>}
+        {!p.drive.ligado && !p.drive.leitura && <Alerta>O Drive não está ligado ao painel.</Alerta>}
+        {p.drive.leitura && <Alerta>O painel só lê o Drive. Ao concluir a etapa, leve a pasta à mão.</Alerta>}
         {v && v.divergencias.length > 0 && (
           <Alerta tom="perigo">
-            <p className="font-semibold">{plural(v.divergencias.length, 'pasta está', 'pastas estão')} fora do lugar. Alguém moveu por fora do painel.</p>
+            <p className="font-semibold">{plural(v.divergencias.length, 'pasta está', 'pastas estão')} fora do lugar. {p.drive.ligado ? 'Alguém moveu por fora do painel.' : 'Mova no Drive.'}</p>
             <ul className="mt-2 divide-y divide-red-700/20">
               {v.divergencias.map((d) => (
                 <li key={d.casoId} className="flex flex-wrap items-center justify-between gap-3 py-2">
                   <span><strong>{d.cliente}</strong>: deveria estar em {d.esperada}; {d.atual ? `está em ${d.atual}` : 'não foi encontrada em nenhuma etapa'}.</span>
-                  {pode('configurar') && d.atual && <Botao onClick={() => agir(`/casos/${encodeURIComponent(d.casoId)}/corrigir-pasta`, {}, { ok: `Pasta de ${d.cliente} corrigida.` })}>Devolver ao lugar</Botao>}
+                  {p.drive.ligado && pode('configurar') && d.atual && <Botao onClick={() => agir(`/casos/${encodeURIComponent(d.casoId)}/corrigir-pasta`, {}, { ok: `Pasta de ${d.cliente} corrigida.` })}>Devolver ao lugar</Botao>}
                 </li>
               ))}
             </ul>
           </Alerta>
         )}
-        {p.drive.ligado && semPasta.length > 0 && (
+        {(p.drive.ligado || p.drive.leitura) && semPasta.length > 0 && (
           <Alerta>
             Sem pasta vinculada:{' '}
             {semPasta.slice(0, 12).map((c, i) => <React.Fragment key={c.id}>{i > 0 && ', '}<button type="button" className="underline underline-offset-2" onClick={() => abrirCaso(c.id)}>{c.cliente}</button></React.Fragment>)}
@@ -75,22 +78,23 @@ export function Pastas() {
           })}
         </ul>
       </Cartao>
-      {pode('configurar') && p.drive.ligado && <Migracao />}
+      {pode('configurar') && (p.drive.ligado || p.drive.leitura) && <Migracao />}
     </>
   );
 }
 
 interface Linha {
   pastaDriveId: string; nomePasta: string; pastaAtual: string; cliente: string; avisos: string[];
-  etapaSugerida: EtapaId | null; numeroProcesso: string | null; telefone: string | null; alertas: string[];
+  etapaSugerida: EtapaId | null; numeroProcesso: string | null; telefone: string | null; alertas: string[]; casoId: string | null;
 }
 type LinhaTela = Linha & { etapa: EtapaId | ''; ok: boolean; urgente: boolean };
 
 function Migracao() {
-  const { agir, avisar } = usarPainel();
+  const { p, agir, avisar } = usarPainel();
   const [plano, setPlano] = useState<{ acao: string; de?: string; para: string }[] | null>(null);
   const [linhas, setLinhas] = useState<LinhaTela[] | null>(null);
   const [aviso, setAviso] = useState('');
+  const [lendo, setLendo] = useState(false);
   const buscar = async <T,>(caminho: string): Promise<T | null> => {
     try {
       return await api<T>(caminho);
@@ -100,28 +104,37 @@ function Migracao() {
     }
   };
   const simular = async () => {
+    setLendo(true);
     const r = await buscar<{ linhas: Linha[]; aviso: string | null }>('/migracao');
+    setLendo(false);
     if (!r) return;
     setAviso(r.aviso ?? '');
     // Só entra marcada a linha sem nenhum alerta. O resto pede olho humano.
-    setLinhas(r.linhas.map((l) => ({ ...l, etapa: l.etapaSugerida ?? '', ok: Boolean(l.etapaSugerida) && !l.alertas.length, urgente: false })));
+    setLinhas(r.linhas.map((l) => ({ ...l, etapa: p.casos.find((c) => c.id === l.casoId)?.etapa ?? l.etapaSugerida ?? '', ok: Boolean(l.etapaSugerida) && !l.alertas.length, urgente: false })));
   };
   const mudar = (id: string, x: Partial<LinhaTela>) => setLinhas((a) => a!.map((l) => (l.pastaDriveId === id ? { ...l, ...x } : l)));
   const marcadas = (linhas ?? []).filter((l) => l.ok && l.etapa);
 
   return (
     <Cartao className="mt-6">
-      <Subtitulo nota="Os dois passos mostram o resultado antes de gravar." dica="Teste primeiro em uma cópia da pasta principal, nunca na original.">Preparar e importar</Subtitulo>
+      <Subtitulo
+        nota={p.drive.ligado ? 'Os dois passos mostram o resultado antes de gravar.' : 'Mostra o resultado antes de gravar. Nada muda no Drive.'}
+        dica={p.drive.ligado ? 'Teste primeiro em uma cópia da pasta principal, nunca na original.' : 'Leve antes os processos da planilha, na tela Processos: a pasta de quem já está no painel só é ligada ao caso.'}
+      >
+        Trazer os casos das pastas
+      </Subtitulo>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Botao onClick={async () => { const r = await buscar<{ plano: NonNullable<typeof plano> }>('/drive/estrutura'); if (r) setPlano(r.plano); }}>1. Ver ajustes nas pastas</Botao>
-        <Botao onClick={simular}>2. Simular importação dos casos</Botao>
+        <Botao onClick={async () => { const r = await buscar<{ plano: NonNullable<typeof plano> }>('/drive/estrutura'); if (r) setPlano(r.plano); }}>{p.drive.ligado ? '1. Ver ajustes nas pastas' : 'Ver nomes a acertar'}</Botao>
+        <Botao variante={p.drive.ligado ? 'borda' : 'ouro'} onClick={simular} disabled={lendo}>{lendo ? 'Lendo as pastas...' : p.drive.ligado ? '2. Simular importação dos casos' : 'Ler as pastas'}</Botao>
       </div>
       {plano && (
         <div className="mt-4 rounded-xl bg-sunken p-4 text-sm">
           {plano.length === 0 ? 'As pastas já estão com os nomes certos.' : (
             <>
               <ul className="list-disc space-y-1 pl-5">{plano.map((x) => <li key={x.para}>{x.acao === 'renomear' ? `Renomear “${x.de}” para “${x.para}”` : `Criar “${x.para}”`}</li>)}</ul>
-              <Botao variante="ouro" className="mt-4" onClick={async () => { if (await agir('/drive/estrutura', {}, { ok: 'Pastas prontas.' })) setPlano(null); }}>Fazer estes ajustes</Botao>
+              {p.drive.ligado
+                ? <Botao variante="ouro" className="mt-4" onClick={async () => { if (await agir('/drive/estrutura', {}, { ok: 'Pastas prontas.' })) setPlano(null); }}>Fazer estes ajustes</Botao>
+                : <p className="mt-3 text-ink/70">Não é obrigatório. O painel já entende os nomes atuais.</p>}
             </>
           )}
         </div>
@@ -135,13 +148,13 @@ function Migracao() {
               <li key={l.pastaDriveId} className="rounded-xl border border-ink/12 p-3">
                 <div className="grid items-center gap-3 md:grid-cols-[auto_1.4fr_1fr_1.2fr_auto]">
                   <Marcar marcado={l.ok} onChange={(ok) => mudar(l.pastaDriveId, { ok })}><span className="md:sr-only">Importar</span></Marcar>
-                  <input aria-label="Cliente" className="campo" value={l.cliente} onChange={(e) => mudar(l.pastaDriveId, { cliente: e.target.value })} />
-                  <select aria-label="Etapa" className="campo" value={l.etapa} onChange={(e) => mudar(l.pastaDriveId, { etapa: e.target.value as EtapaId })}>
+                  <input aria-label="Cliente" className="campo" value={l.cliente} disabled={Boolean(l.casoId)} onChange={(e) => mudar(l.pastaDriveId, { cliente: e.target.value })} />
+                  <select aria-label="Etapa" className="campo" value={l.etapa} disabled={Boolean(l.casoId)} onChange={(e) => mudar(l.pastaDriveId, { etapa: e.target.value as EtapaId })}>
                     <option value="">Escolha a etapa</option>
                     {ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.nome}</option>)}
                   </select>
-                  <input aria-label="Número do processo" className="campo tabular-nums" placeholder="Número do processo" value={l.numeroProcesso ?? ''} onChange={(e) => mudar(l.pastaDriveId, { numeroProcesso: e.target.value })} onBlur={() => mudar(l.pastaDriveId, { numeroProcesso: formatarProcesso(l.numeroProcesso ?? '') ?? l.numeroProcesso })} />
-                  <Marcar marcado={l.urgente} onChange={(urgente) => mudar(l.pastaDriveId, { urgente })}>Urgente</Marcar>
+                  <input aria-label="Número do processo" className="campo tabular-nums" placeholder="Número do processo" value={l.numeroProcesso ?? ''} disabled={Boolean(l.casoId)} onChange={(e) => mudar(l.pastaDriveId, { numeroProcesso: e.target.value })} onBlur={() => mudar(l.pastaDriveId, { numeroProcesso: formatarProcesso(l.numeroProcesso ?? '') ?? l.numeroProcesso })} />
+                  {l.casoId ? <span className="text-sm text-ink/70">Já no painel: liga a pasta</span> : <Marcar marcado={l.urgente} onChange={(urgente) => mudar(l.pastaDriveId, { urgente })}>Urgente</Marcar>}
                 </div>
                 <p className="mt-2 text-xs text-ink/65">Pasta “{l.nomePasta}” em {l.pastaAtual}{l.avisos.length ? `. Avisos: ${l.avisos.join(', ')}` : ''}</p>
                 {l.alertas.map((a) => <p key={a} className="mt-1 text-xs text-amber-800">{a}</p>)}

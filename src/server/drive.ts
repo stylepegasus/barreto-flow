@@ -125,6 +125,23 @@ export class ApiDriveGoogle implements ApiDrive {
   }
 }
 
+/** Só lê. Usada enquanto a mudança de pastas não foi ligada: qualquer escrita é recusada aqui, antes do Google. */
+export class ApiDriveSoLeitura implements ApiDrive {
+  private readonly api: Pick<ApiDrive, 'obter' | 'filhas'>;
+
+  constructor(api: Pick<ApiDrive, 'obter' | 'filhas'>) {
+    this.api = api;
+  }
+  obter = (id: string) => this.api.obter(id);
+  filhas = (paiId: string) => this.api.filhas(paiId);
+  trocarPai = () => this.recusar();
+  criar = () => this.recusar();
+  renomear = () => this.recusar();
+  private async recusar(): Promise<never> {
+    throw new ErroDrive('O painel só lê o Drive. Faça esta mudança direto na pasta.');
+  }
+}
+
 /** Drive em memória: testes e demonstração local. */
 export class ApiDriveFalsa implements ApiDrive {
   pastas = new Map<string, PastaDrive>();
@@ -186,6 +203,9 @@ const NOMES_ANTIGOS: Partial<Record<EtapaId, string[]>> = {
   pendente_documentacao: ['Necessitando Documentos'],
 };
 
+/** Pasta que só organiza outras, dentro da etapa: "1. Emendas". Nome de cliente não começa com número. */
+const ehGrupo = (nome: string) => /^\s*\d+\s*[.)-]/.test(nome);
+
 export class GerenteDePastas {
   readonly raizId: string;
   private readonly api: ApiDrive;
@@ -213,17 +233,37 @@ export class GerenteDePastas {
     throw new ErroDrive(`A pasta “${nome}” não existe dentro da pasta principal.`);
   }
 
-  /** Só aceita pasta de cliente que esteja diretamente em uma pasta da raiz. */
+  /** Só aceita pasta de cliente que esteja em uma pasta da raiz, direto ou dentro de um grupo dela. */
   async pastaDoCliente(id: string): Promise<PastaDrive & { paiId: string }> {
     const p = await this.api.obter(id);
     if (!p || p.lixeira) throw new ErroDrive('A pasta do cliente não foi encontrada ou está na lixeira.');
-    const permitido = async (forcar: boolean) =>
-      p.paiId !== null && (await this.pastasDaRaiz(forcar)).some((r) => r.id === p.paiId);
-    if (!(await permitido(false)) && !(await permitido(true))) {
+    const daRaiz = async (alvo: string | null) =>
+      alvo !== null &&
+      ((await this.pastasDaRaiz()).some((r) => r.id === alvo) || (await this.pastasDaRaiz(true)).some((r) => r.id === alvo));
+    let permitido = !ehGrupo(p.nome) && (await daRaiz(p.paiId));
+    if (!permitido && p.paiId && !ehGrupo(p.nome)) {
+      const grupo = await this.api.obter(p.paiId);
+      permitido = grupo !== null && !grupo.lixeira && ehGrupo(grupo.nome) && (await daRaiz(grupo.paiId));
+    }
+    if (!permitido) {
       throw new ErroDrive('A pasta do cliente está fora de “Clientes Tráfego Pago”. O painel não mexe nela.');
     }
     return p as PastaDrive & { paiId: string };
   }
+
+  /** Onde a pasta está: o grupo, se houver, e a pasta da etapa. */
+  async lugar(id: string): Promise<string[]> {
+    const { paiId } = await this.pastaDoCliente(id);
+    const raiz = await this.pastasDaRaiz();
+    const direta = raiz.find((r) => r.id === paiId);
+    if (direta) return [direta.nome];
+    const grupo = await this.api.obter(paiId);
+    const etapa = raiz.find((r) => r.id === grupo?.paiId);
+    return [grupo?.nome, etapa?.nome].filter((n): n is string => Boolean(n));
+  }
+
+  /** Nomes das pastas de etapa que existem hoje, na ordem do Drive. */
+  nomesDasEtapas = async (): Promise<string[]> => (await this.pastasDaRaiz()).map((p) => p.nome);
 
   /** Move e confirma. Repetir com o mesmo destino não move de novo. Devolve a origem real. */
   async mover(id: string, nomeDestino: string): Promise<{ origemId: string; destinoId: string }> {
@@ -271,9 +311,19 @@ export class GerenteDePastas {
     await this.api.renomear(atual.id, para);
   }
 
-  async subpastas(): Promise<{ pasta: PastaDrive; clientes: PastaDrive[] }[]> {
+  /** Pastas de cliente por etapa. O conteúdo de um grupo ("1. Emendas") sai à parte, com o grupo informado. */
+  async subpastas(): Promise<{ pasta: PastaDrive; grupo?: PastaDrive; clientes: PastaDrive[] }[]> {
     const raiz = await this.pastasDaRaiz(true);
-    return Promise.all(raiz.map(async (pasta) => ({ pasta, clientes: await this.api.filhas(pasta.id) })));
+    const lidas = await Promise.all(
+      raiz.map(async (pasta) => {
+        const filhas = await this.api.filhas(pasta.id);
+        const grupos = await Promise.all(
+          filhas.filter((f) => ehGrupo(f.nome)).map(async (grupo) => ({ pasta, grupo, clientes: await this.api.filhas(grupo.id) }))
+        );
+        return [{ pasta, clientes: filhas.filter((f) => !ehGrupo(f.nome)) }, ...grupos];
+      })
+    );
+    return lidas.flat();
   }
 
   /** Lista (e, se pedido, executa) o que falta para a estrutura ficar igual à das etapas. */

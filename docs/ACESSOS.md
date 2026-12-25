@@ -50,7 +50,8 @@ Os e-mails não ficam no repositório. Ficam em `TEAM_EMAILS`, no Cloud Run, e n
 | `GET /api/flow/painel` | tudo | tudo, sem publicações | tudo | tarefas próprias, casos com ela e pasta da etapa |
 | `GET /api/flow/historico` | geral | geral | geral | o próprio e o do caso que enxerga |
 | `/indicadores`, `/encerrados`, `/drive/verificar` | sim | sim | sim | não |
-| `POST /casos`, `/casos/:id/abrir-execucao` | sim | sim | sim | não |
+| `/contratos`, `/contratos/dispensar`, `POST /casos`, `/casos/:id/abrir-execucao` | sim | sim | sim | não |
+| `/casos/:id/pasta` | sim | só a primeira pasta do caso | só a primeira pasta do caso | não |
 | `/casos/:id/editar` | sim | sim | sim | só o caso que está com ela |
 | `/casos/:id/concluir`, `/devolver`, `/faltam-documentos`, `/urgencia`, `/preparar` | só se o caso está com ele | idem | idem | idem |
 | `/tarefas/:id/concluir` | só a própria | idem | idem | idem |
@@ -59,7 +60,7 @@ Os e-mails não ficam no repositório. Ficam em `TEAM_EMAILS`, no Cloud Run, e n
 | Ver a fila de publicações | sim | não | sim | não |
 | `/publicacoes`, `/publicacoes/buscar`, `/vincular`, `/distribuir` | sim | não | não | não |
 | `/tarefas/:id/decidir` (caso sem documentos) | sim | não | não | não |
-| `/usuarios/:id`, `/config`, `/migracao`, `/processos/importar`, `/drive/estrutura`, `/casos/:id/pasta`, `/corrigir-pasta` | sim | não | não | não |
+| `/usuarios/:id`, `/config`, `/migracao`, `/processos/importar`, `/drive/estrutura`, `/corrigir-pasta` | sim | não | não | não |
 
 Conta de fora recebe 403 em todas, e pedido sem login recebe 401. O teste `matriz` em `src/server/rotas.test.ts` confere pessoa por rota e falha se surgir rota sem linha na matriz.
 

@@ -9,7 +9,7 @@ import type { Caso, Publicacao, Tarefa, Usuario } from '../flow/dominio.ts';
 import { indicadoresSemanais } from '../flow/indicadores.ts';
 import { criarVerificadorDeAcesso, lerTeamEmails } from './acesso.ts';
 import { ArmazemMemoria } from './armazem.ts';
-import { popularDemo } from './demo.ts';
+import { leitorDeContratosDemo, popularDemo } from './demo.ts';
 import { ApiDriveFalsa, GerenteDePastas } from './drive.ts';
 import { Fluxo } from './fluxo.ts';
 import { chamadaDoAgendador, criarPainel, demoPermitida } from './painel.ts';
@@ -50,7 +50,7 @@ async function subir(t: { after: (f: () => void) => void }, op: Partial<Construc
     res.locals.usuario = a.usuario;
     next();
   });
-  app.use('/api/flow', criarRotas({ fluxo, rotina, versaoApp: 'v1' }));
+  app.use('/api/flow', criarRotas({ fluxo, rotina, versaoApp: 'v1', contratos: leitorDeContratosDemo(() => new Date('2026-03-02T13:00:00Z')) }));
   const srv = app.listen(0);
   t.after(() => srv.close());
   const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/api/flow`;
@@ -142,6 +142,19 @@ test('cada linha da tabela de permissões, pelo endereço', async (t) => {
   assert.equal((await s.chamar('gilmar', `/publicacoes/${pub.id}/distribuir`, { tipos: ['outro'] })).status, 200);
 });
 
+test('contratos: a tela manda o código e o servidor confere no ZapSign', async (t) => {
+  const s = await subir(t);
+  const fila = (await s.chamar('luis', '/contratos')).corpo;
+  assert.equal(fila.configurado, true);
+  const [c] = fila.contratos;
+  assert.equal((await s.chamar('luis', '/casos', { cliente: 'Inventada Teste', contratoToken: 'nao-existe' })).status, 409);
+  const r = await s.chamar('luis', '/casos', { cliente: c.cliente, contratoToken: c.token, contratoAssinadoEm: '2020-01-01' });
+  assert.equal(r.status, 200);
+  assert.equal(r.corpo.caso.contratoAssinadoEm, c.assinadoEm);
+  assert.equal((await s.chamar('gilmar', '/contratos')).corpo.contratos.length, fila.contratos.length - 1);
+  assert.equal((await s.chamar('laura', '/contratos')).status, 403);
+});
+
 /** Quem pode cada endereço do painel. Rota nova sem linha aqui derruba o teste. */
 const GESTAO = ['gilmar', 'paulo', 'luis'];
 const TODOS = [...GESTAO, 'carlos', 'paulo_filho', 'cleide', 'laura'];
@@ -153,6 +166,8 @@ const MATRIZ: Record<string, { quem: string[]; caso?: string; corpo?: Record<str
   'GET /encerrados': { quem: GESTAO },
   'POST /drive/verificar': { quem: GESTAO },
   'POST /casos': { quem: GESTAO },
+  'GET /contratos': { quem: GESTAO },
+  'POST /contratos/dispensar': { quem: GESTAO },
   'POST /casos/:id/abrir-execucao': { quem: GESTAO, caso: 'ativo' },
   // Só quem está com o caso.
   'POST /casos/:id/concluir': { quem: ['carlos'], caso: 'minuta' },

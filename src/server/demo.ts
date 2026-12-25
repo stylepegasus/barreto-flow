@@ -1,7 +1,8 @@
 /** Dados fictícios de `npm run demo` e do ambiente de teste (ambiente.ts). Nunca é carregado em produção. */
-import { CONFIG_PADRAO, EQUIPE_INICIAL, somarDiasUteis, type Caso, type EtapaId, type Usuario } from '../flow/dominio.ts';
+import { CONFIG_PADRAO, EQUIPE_INICIAL, hojeSP, somarDiasUteis, type Caso, type EtapaId, type Usuario } from '../flow/dominio.ts';
 import { mapearProcessos } from '../flow/processos.ts';
 import { ArmazemMemoria, type Colecao } from './armazem.ts';
+import { contratosDoZapSign, type LeitorDeContratos } from './contratos.ts';
 import { Fluxo } from './fluxo.ts';
 import type { LeitorDeProcessos } from './processos.ts';
 
@@ -12,7 +13,7 @@ export function cnj(seq: number): string {
 }
 
 const ITENS = [
-  'contrato_assinado', 'procuracao', 'minuta_salva', 'titulo', 'debito',
+  'contrato_assinado', 'procuracao', 'hipossuficiencia', 'residencia', 'minuta_salva', 'titulo', 'debito',
   'qualificacao', 'provisorios', 'calculo_rito', 'numerados', 'conferencia',
 ];
 
@@ -110,6 +111,25 @@ async function popularCasos(fluxo: Fluxo): Promise<void> {
   const p2 = await pub(a2.numeroProcesso!, 'Fixo os alimentos provisórios e designo audiência de conciliação. Texto fictício.', '2');
   if (p2) await fluxo.sugerir(p2.id, { tipos: ['decisao', 'audiencia'], trecho: 'Fixo os alimentos provisórios e designo audiência', motivo: 'Fixa alimentos e marca audiência.' });
   await pub(cnj(999_001), 'Intimem-se as partes para ciência. Texto fictício.', '3');
+}
+
+/** Contratos assinados fictícios, no mesmo formato que o ZapSign entrega. */
+export function leitorDeContratosDemo(agora: () => Date = () => new Date()): LeitorDeContratos {
+  return async () => {
+    const dia = (n: number) => `${hojeSP(new Date(agora().getTime() - n * 86_400_000))}T15:00:00Z`;
+    const doc = (n: number, cliente: string, dias: number) => ({
+      token: `demo-contrato-${n}`,
+      name: `Contrato, Procuração e Declarações - ${cliente}`,
+      status: 'signed' as const,
+      createdAt: dia(dias),
+      signedAt: dia(dias),
+      signers: [{ name: cliente, phone: `+55 6190000010${n}` }],
+    });
+    return {
+      configurado: true,
+      contratos: contratosDoZapSign([doc(1, 'Olívia Exemplo', 2), doc(2, 'Patrícia Exemplo', 1), doc(3, 'Mariana Exemplo', 1)]),
+    };
+  };
 }
 
 /** Processos fictícios no mesmo formato da planilha do escritório. */

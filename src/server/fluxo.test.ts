@@ -27,7 +27,7 @@ function numeroCNJ(seq: number): string {
 }
 
 const ITENS: Record<string, string[]> = {
-  contrato: ['contrato_assinado', 'procuracao'],
+  contrato: ['contrato_assinado', 'procuracao', 'hipossuficiencia', 'residencia'],
   minuta: ['minuta_salva'],
   execucao: ['titulo', 'debito'],
   correcao: ['qualificacao', 'provisorios', 'calculo_rito'],
@@ -607,8 +607,8 @@ test('migração lista sem gravar, separa avisos, aponta repetidos e respeita a 
   assert.ok(linhas.some((x) => x.alertas.includes('Processo ativo sem número.')));
   await recusa(t.fluxo.simularMigracao(t.u.luis), 403);
   const linha = { pastaDriveId: a, cliente: 'Maria Teste', etapa: 'minuta', avisos: l.avisos };
-  assert.deepEqual(await t.fluxo.aplicarMigracao(t.u.gilmar, [linha]), { criados: 1, ignorados: 0 });
-  assert.deepEqual(await t.fluxo.aplicarMigracao(t.u.gilmar, [linha]), { criados: 0, ignorados: 1 });
+  assert.deepEqual(await t.fluxo.aplicarMigracao(t.u.gilmar, [linha]), { criados: 1, ligados: 0, ignorados: 0 });
+  assert.deepEqual(await t.fluxo.aplicarMigracao(t.u.gilmar, [linha]), { criados: 0, ligados: 0, ignorados: 1 });
 });
 
 test('estrutura: renomeia as antigas, cria as que faltam e só executa quando mandam', async () => {
